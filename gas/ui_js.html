@@ -1,0 +1,888 @@
+<script>
+// =====================================================
+// フロントエンドJS（HtmlServiceから配信、google.script.runでサーバ呼び出し）
+// 3ページ構成: analyze / match / master
+// =====================================================
+
+const FIELDS = [
+  "series", "name", "quantity", "size", "package_size",
+  "weight", "material", "origin", "target_age",
+  "price", "maker_code", "jan"
+];
+
+const FIELD_LABELS = {
+  series: "シリーズ", name: "商品名",
+  quantity: "入数", size: "サイズ", package_size: "パッケージサイズ",
+  weight: "重さ", material: "材質", origin: "原産国", target_age: "対象年令",
+  price: "上代", maker_code: "メーカー品番", jan: "JANコード"
+};
+
+const FIELD_GROUPS = [
+  { label: "✦ 基本情報",   fields: ["series", "name"] },
+  { label: "✦ 商品情報",   fields: ["quantity", "size", "package_size", "price"] },
+  { label: "✦ 物性",       fields: ["weight", "material", "origin", "target_age"] },
+  { label: "✦ 識別コード", fields: ["maker_code", "jan"] }
+];
+
+let currentTab = "dashboard";
+const STATUS_LIST = [
+  { key: "読込済",   label: "📥 読込済",   hint: "OCR解析済 · 照合待ち" },
+  { key: "照合中",   label: "🔍 照合中",   hint: "マスタと突合せ中" },
+  { key: "補完待ち", label: "✏️ 補完待ち", hint: "材質・原産国などの手動補完が必要" },
+  { key: "出力済",   label: "✓ 出力済",    hint: "顧客フォーマット出力完了" }
+];
+let currentCaseId = "";
+let currentFileId = "";
+let extractedProducts = [];
+
+// マスタデータ（Page 2/3 共通キャッシュ）
+let masterHeaders = [];
+let masterRows = [];
+let masterByJan = new Map();
+let masterByMakerCode = new Map();
+
+// マスタ編集状態（Page 3）
+let masterEditRows = [];          // 表示用：filter 後でなく全件
+let masterDirtyIndices = new Set(); // 編集された行インデックス
+let masterFilterText = "";
+
+// ---------- ユーティリティ ----------
+function clearChildren(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+function makeChip(text, kind) {
+  const span = document.createElement("span");
+  span.className = "chip" + (kind ? " " + kind : "");
+  span.textContent = text;
+  return span;
+}
+
+function multiLine(parent, lines) {
+  lines.forEach((line, i) => {
+    if (i > 0) parent.appendChild(document.createElement("br"));
+    parent.appendChild(document.createTextNode(line));
+  });
+}
+
+function rpc(name) {
+  const args = Array.prototype.slice.call(arguments, 1);
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler((res) => {
+        if (res && res.ok) resolve(res.data);
+        else reject(new Error((res && res.error) || "unknown error"));
+      })
+      .withFailureHandler((err) => reject(err))
+      [name].apply(null, args);
+  });
+}
+
+// ---------- 初期化 ----------
+window.addEventListener("DOMContentLoaded", () => {
+  // タブ
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  // 共通
+  document.getElementById("refreshListBtn").addEventListener("click", loadCaseList);
+
+  // Page 0 (Dashboard)
+  document.getElementById("refreshDashboardBtn").addEventListener("click", renderDashboard);
+
+  // Page 1
+  document.getElementById("analyzeBtn").addEventListener("click", analyzeFolder);
+  document.getElementById("goToEditBtn").addEventListener("click", () => {
+    if (currentCaseId) switchTab("match");
+  });
+
+  // Page 2
+  document.getElementById("loadMasterBtn").addEventListener("click", loadAndMatch);
+  document.getElementById("addRowBtn").addEventListener("click", addRow);
+  document.getElementById("saveBtn").addEventListener("click", saveProject);
+  document.getElementById("info_status").addEventListener("change", onStatusChange);
+  document.querySelectorAll(".customer").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const c = btn.dataset.customer;
+      alert("【未実装】" + c + " 用フォーマットへの転記処理はまだ実装されていません。\n\n対象商品数: " + extractedProducts.length + " 件");
+    });
+  });
+
+  // Page 3
+  document.getElementById("masterSearch").addEventListener("input", (e) => {
+    masterFilterText = e.target.value.trim();
+    renderMasterTable();
+  });
+  document.getElementById("masterCsvFile").addEventListener("change", onMasterCsvSelected);
+  document.getElementById("addMasterRowBtn").addEventListener("click", addMasterRow);
+  document.getElementById("saveMasterBtn").addEventListener("click", saveMaster);
+  document.getElementById("reloadMasterBtn").addEventListener("click", reloadMaster);
+
+  loadCaseList();
+  renderDashboard();
+});
+
+// ---------- タブ切替 ----------
+function switchTab(name) {
+  currentTab = name;
+  document.querySelectorAll(".tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  document.querySelectorAll(".page").forEach((p) => {
+    p.hidden = (p.dataset.page !== name);
+  });
+
+  const grid = document.getElementById("appGrid");
+  if (name === "master") grid.dataset.mode = "master";
+  else if (name === "dashboard") grid.dataset.mode = "dashboard";
+  else grid.dataset.mode = "catalog";
+
+  if (name === "master") {
+    if (!masterRows.length) reloadMaster();
+    else renderMasterTable();
+  }
+  if (name === "dashboard") {
+    renderDashboard();
+  }
+  if (name === "match" && currentCaseId) {
+    autoStatusToReviewing();
+  }
+}
+
+// ============== Dashboard (Page 0) ==============
+async function renderDashboard() {
+  const grid = document.getElementById("dashboardGrid");
+  clearChildren(grid);
+  const loading = document.createElement("div");
+  loading.className = "empty-state";
+  const li = document.createElement("div");
+  li.className = "empty-icon";
+  li.textContent = "⏳";
+  const lp = document.createElement("p");
+  lp.textContent = "読込中…";
+  loading.appendChild(li);
+  loading.appendChild(lp);
+  grid.appendChild(loading);
+
+  try {
+    const list = await rpc("rpcListProjects");
+    clearChildren(grid);
+
+    // ステータス別にグループ化
+    const groups = {};
+    STATUS_LIST.forEach((s) => { groups[s.key] = []; });
+    (list || []).forEach((c) => {
+      const status = String(c["ステータス"] || "読込済");
+      if (!groups[status]) groups[status] = [];
+      groups[status].push(c);
+    });
+
+    STATUS_LIST.forEach((s) => {
+      const col = document.createElement("div");
+      col.className = "status-column";
+      col.dataset.status = s.key;
+
+      const head = document.createElement("div");
+      head.className = "status-col-head";
+      const title = document.createElement("div");
+      title.className = "status-col-title";
+      title.textContent = s.label;
+      const count = document.createElement("span");
+      count.className = "status-col-count";
+      count.textContent = (groups[s.key] || []).length + "件";
+      head.appendChild(title);
+      head.appendChild(count);
+      col.appendChild(head);
+
+      const cards = (groups[s.key] || []).slice().reverse();
+      if (cards.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-col";
+        empty.textContent = s.hint;
+        col.appendChild(empty);
+      } else {
+        cards.forEach((c) => col.appendChild(buildDashboardCard(c)));
+      }
+      grid.appendChild(col);
+    });
+  } catch (e) {
+    clearChildren(grid);
+    const err = document.createElement("div");
+    err.className = "empty-state";
+    err.textContent = "取得失敗: " + e.message;
+    grid.appendChild(err);
+  }
+}
+
+function buildDashboardCard(c) {
+  const card = document.createElement("div");
+  card.className = "dashboard-card";
+
+  const id = document.createElement("div");
+  id.className = "dc-id";
+  id.textContent = String(c["案件ID"] || "(no-id)");
+  card.appendChild(id);
+
+  const name = document.createElement("div");
+  name.className = "dc-name";
+  name.textContent = c["カタログファイル名"] || "(無題)";
+  card.appendChild(name);
+
+  const meta = document.createElement("div");
+  meta.className = "dc-meta";
+  const date = document.createElement("span");
+  date.className = "dc-date";
+  const taken = c["取込日時"] || "";
+  date.textContent = taken ? String(taken).split(" ")[0] : "—";
+  const cnt = document.createElement("span");
+  cnt.className = "dc-count";
+  const n = c["商品件数"] != null ? c["商品件数"] : 0;
+  cnt.textContent = "🛒 " + n + "件";
+  meta.appendChild(date);
+  meta.appendChild(cnt);
+  card.appendChild(meta);
+
+  card.addEventListener("click", () => {
+    const cid = String(c["案件ID"] || "");
+    if (!cid) return;
+    loadCase(cid).then(() => switchTab("match"));
+  });
+  return card;
+}
+
+// ---------- 案件リスト ----------
+async function loadCaseList() {
+  const root = document.getElementById("caseList");
+  try {
+    const list = await rpc("rpcListProjects");
+    clearChildren(root);
+    if (!list || !list.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-mini";
+      multiLine(empty, ["案件がまだありません", "", "📂 カタログ解析タブで", "OCR解析を実行してください"]);
+      root.appendChild(empty);
+      return;
+    }
+    list.slice().reverse().forEach((c) => {
+      const item = document.createElement("div");
+      item.className = "case-item";
+      const cid = String(c["案件ID"] || "");
+      if (cid && cid === currentCaseId) item.classList.add("active");
+
+      const idEl = document.createElement("span");
+      idEl.className = "case-id";
+      idEl.textContent = cid || "(no-id)";
+      item.appendChild(idEl);
+
+      const nameEl = document.createElement("div");
+      nameEl.className = "case-name";
+      nameEl.textContent = c["カタログファイル名"] || "(無題)";
+      item.appendChild(nameEl);
+
+      const metaEl = document.createElement("div");
+      metaEl.className = "case-meta";
+      const status = document.createElement("span");
+      status.className = "case-status";
+      status.textContent = c["ステータス"] || "—";
+      metaEl.appendChild(status);
+      const count = document.createElement("span");
+      const n = c["商品件数"] != null ? c["商品件数"] : "—";
+      count.textContent = "🛒 " + n + "件";
+      metaEl.appendChild(count);
+      item.appendChild(metaEl);
+
+      item.addEventListener("click", () => loadCase(cid));
+      root.appendChild(item);
+    });
+  } catch (e) {
+    clearChildren(root);
+    const err = document.createElement("div");
+    err.className = "empty-mini";
+    err.textContent = "案件取得失敗: " + e.message;
+    root.appendChild(err);
+  }
+}
+
+// ---------- 案件読込 ----------
+async function loadCase(caseId) {
+  if (!caseId) return;
+  try {
+    const data = await rpc("rpcGetProject", caseId);
+    currentCaseId = caseId;
+    currentFileId = String(data.project["カタログFileID"] || "");
+    document.getElementById("caseIdPill").textContent = caseId;
+
+    // Page 1 (read-only)
+    setVal("info_case_id_a", caseId);
+    setVal("info_shipping_date_a", data.project["入荷予定日"] || "");
+    setVal("info_deadline_a", data.project["メーカー締切"] || "");
+    setVal("info_supplier_code_a", data.project["発注先コード"] || "");
+    setVal("info_filename_a", data.project["カタログファイル名"] || "");
+    setVal("info_status_a", data.project["ステータス"] || "");
+
+    // Page 2 (editable)
+    setVal("info_case_id", caseId);
+    setVal("info_shipping_date", data.project["入荷予定日"] || "");
+    setVal("info_deadline", data.project["メーカー締切"] || "");
+    setVal("info_supplier_code", data.project["発注先コード"] || "");
+    setVal("info_status", data.project["ステータス"] || "照合中");
+
+    const fileName = data.project["カタログファイル名"] || "—";
+    document.getElementById("catalogName").textContent = fileName;
+    showCatalogPreview(currentFileId, fileName);
+
+    extractedProducts = (data.products || []).map((row) => ({
+      series: row["シリーズ"] || "",
+      name: row["商品名"] || "",
+      quantity: row["入数"] || "",
+      size: row["サイズ"] || "",
+      package_size: row["パッケージサイズ"] || "",
+      weight: row["重さ"] || "",
+      material: row["材質"] || "",
+      origin: row["原産国"] || "",
+      target_age: row["対象年令"] || "",
+      price: row["上代"] || "",
+      maker_code: row["メーカー品番"] || "",
+      jan: row["JANコード"] || "",
+      _match: {}
+    }));
+    if (masterRows.length) matchAll();
+    render();
+    loadCaseList();
+    document.getElementById("goToEditBtn").disabled = false;
+
+    // Page 2 にいるなら自動でステータスを照合中に
+    if (currentTab === "match") autoStatusToReviewing();
+  } catch (e) {
+    alert("案件読込に失敗しました: " + e.message);
+  }
+}
+
+function setVal(id, v) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (el.tagName === "SELECT") el.value = v || "";
+  else el.value = v || "";
+}
+
+async function autoStatusToReviewing() {
+  if (!currentCaseId) return;
+  const cur = document.getElementById("info_status").value;
+  if (cur !== "読込済") return;
+  try {
+    await rpc("rpcUpdateStatus", currentCaseId, "照合中");
+    setVal("info_status", "照合中");
+    setVal("info_status_a", "照合中");
+    loadCaseList();
+    renderDashboard();
+  } catch (e) {
+    // 失敗してもUIは継続
+  }
+}
+
+async function onStatusChange(e) {
+  if (!currentCaseId) return;
+  const newStatus = e.target.value;
+  try {
+    await rpc("rpcUpdateStatus", currentCaseId, newStatus);
+    setVal("info_status_a", newStatus);
+    loadCaseList();
+    renderDashboard();
+  } catch (err) {
+    alert("ステータス更新に失敗しました: " + err.message);
+  }
+}
+
+function showCatalogPreview(fileId, fileName) {
+  const preview = document.getElementById("catalogPreview");
+  clearChildren(preview);
+  if (!fileId) {
+    preview.classList.add("empty");
+    const icon = document.createElement("div");
+    icon.className = "empty-icon";
+    icon.textContent = "🖼";
+    const p = document.createElement("p");
+    multiLine(p, ["FileIDが見つかりません"]);
+    preview.appendChild(icon);
+    preview.appendChild(p);
+    return;
+  }
+  preview.classList.remove("empty");
+  const iframe = document.createElement("iframe");
+  iframe.src = "https://drive.google.com/file/d/" + encodeURIComponent(fileId) + "/preview";
+  iframe.allow = "autoplay";
+  iframe.title = fileName || "catalog";
+  preview.appendChild(iframe);
+}
+
+// ============== Page 1: フォルダ解析 ==============
+async function analyzeFolder() {
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
+  btn.textContent = "🔍 解析中…（数分かかる場合があります）";
+
+  const status = document.getElementById("analyzeStatus");
+  const body = document.getElementById("analyzeBody");
+  status.style.display = "block";
+  clearChildren(body);
+  const wait = document.createElement("div");
+  wait.className = "stat-row";
+  wait.textContent = "⏳ Driveフォルダ内のカタログを順次解析しています…";
+  body.appendChild(wait);
+
+  try {
+    const res = await rpc("rpcAnalyzeCatalogFolder");
+    clearChildren(body);
+    addStat(body, "📁 フォルダ", res.folderName || "—", "");
+    addStat(body, "✓ 新規処理", res.processed + " 件", "ok");
+    addStat(body, "↷ スキップ", res.skipped + " 件 (処理済)", "skip");
+    if (res.errors && res.errors.length) {
+      addStat(body, "✗ エラー", res.errors.length + " 件", "err");
+      const err = document.createElement("div");
+      err.className = "error-list";
+      err.textContent = res.errors.join("\n");
+      body.appendChild(err);
+    }
+    loadCaseList();
+    renderDashboard();
+    if (res.processed > 0 && res.newCaseIds && res.newCaseIds.length) {
+      loadCase(res.newCaseIds[res.newCaseIds.length - 1]);
+    }
+  } catch (e) {
+    clearChildren(body);
+    addStat(body, "✗ 失敗", e.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔍 OCR解析実行";
+  }
+}
+
+function addStat(parent, label, value, kind) {
+  const row = document.createElement("div");
+  row.className = "stat-row";
+  const l = document.createElement("span");
+  l.className = "stat-label";
+  l.textContent = label;
+  const v = document.createElement("span");
+  v.className = "stat-value" + (kind ? " " + kind : "");
+  v.textContent = value;
+  row.appendChild(l);
+  row.appendChild(v);
+  parent.appendChild(row);
+}
+
+// ============== Page 2: マスタ照合・編集 ==============
+async function loadAndMatch() {
+  const btn = document.getElementById("loadMasterBtn");
+  btn.disabled = true;
+  btn.textContent = "読込中…";
+  try {
+    const data = await rpc("rpcLoadMaster");
+    masterHeaders = data.headers || [];
+    masterRows = data.rows || [];
+    indexMaster(masterHeaders);
+    document.getElementById("masterStatus").textContent =
+      "✓ マスタ読込済 · " + masterRows.length + " 行 · 列: [" + masterHeaders.join(", ") + "]";
+    matchAll();
+    render();
+  } catch (e) {
+    alert("マスタ取得に失敗しました。\n" + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔗 マスタと照合";
+  }
+}
+
+function indexMaster(headers) {
+  masterByJan = new Map();
+  masterByMakerCode = new Map();
+  if (!masterRows.length) return;
+  const cols = headers.length ? headers : Object.keys(masterRows[0]);
+  const janCol = cols.find((c) => /jan/i.test(c) || c.indexOf("JAN") >= 0);
+  const codeCol = cols.find((c) => /品番|maker.?code|メーカー/i.test(c));
+  for (const r of masterRows) {
+    if (janCol && r[janCol]) masterByJan.set(normalize(r[janCol]), r);
+    if (codeCol && r[codeCol]) masterByMakerCode.set(normalize(r[codeCol]), r);
+  }
+}
+
+function normalize(v) {
+  return String(v == null ? "" : v).trim().toUpperCase().replace(/\s+/g, "");
+}
+
+function matchAll() {
+  for (const p of extractedProducts) {
+    p._match = {};
+    if (!masterRows.length) continue;
+    const masterRow =
+      (p.jan && masterByJan.get(normalize(p.jan))) ||
+      (p.maker_code && masterByMakerCode.get(normalize(p.maker_code)));
+    if (!masterRow) {
+      for (const f of FIELDS) p._match[f] = "miss";
+      continue;
+    }
+    const map = {
+      jan: ["JAN", "JANコード", "jan"],
+      maker_code: ["メーカー品番", "品番", "maker_code"],
+      series: ["シリーズ", "キャラクター", "series"],
+      name: ["商品名", "name"],
+      quantity: ["入数", "quantity"],
+      size: ["サイズ", "size"],
+      price: ["上代", "price"]
+    };
+    for (const f of FIELDS) {
+      const cands = map[f] || [];
+      const masterVal = cands.map((c) => masterRow[c]).find((v) => v != null && v !== "");
+      if (masterVal == null) { p._match[f] = "none"; continue; }
+      p._match[f] = (normalize(p[f]) === normalize(masterVal)) ? "match" : "diff";
+    }
+  }
+}
+
+function buildProductCard(p, idx) {
+  const card = document.createElement("div");
+  card.className = "product-card";
+
+  const head = document.createElement("div");
+  head.className = "product-head";
+  const num = document.createElement("div");
+  num.className = "product-num";
+  num.textContent = String(idx + 1);
+  head.appendChild(num);
+
+  const title = document.createElement("div");
+  title.className = "product-title";
+  const ser = document.createElement("div");
+  ser.className = "series";
+  ser.textContent = p.series || "(シリーズ未設定)";
+  const nm = document.createElement("div");
+  nm.className = "name";
+  nm.textContent = p.name || "(商品名未設定)";
+  title.appendChild(ser);
+  title.appendChild(nm);
+  head.appendChild(title);
+
+  const statuses = FIELDS.map((f) => p._match && p._match[f]).filter(Boolean);
+  if (!masterRows.length) head.appendChild(makeChip("マスタ未読", "none"));
+  else if (statuses.every((s) => s === "miss")) head.appendChild(makeChip("未登録", "miss"));
+  else if (statuses.indexOf("diff") >= 0) head.appendChild(makeChip("差分あり", "diff"));
+  else head.appendChild(makeChip("一致", "match"));
+
+  card.appendChild(head);
+
+  const body = document.createElement("div");
+  body.className = "product-body";
+
+  FIELD_GROUPS.forEach((group) => {
+    const wrap = document.createElement("div");
+    wrap.className = "field-group";
+    const lbl = document.createElement("div");
+    lbl.className = "field-group-label";
+    lbl.textContent = group.label;
+    wrap.appendChild(lbl);
+
+    const grid = document.createElement("div");
+    grid.className = "field-grid" + (group.label.indexOf("識別コード") >= 0 ? " cols-2" : "");
+
+    group.fields.forEach((f) => {
+      const cell = document.createElement("div");
+      cell.className = "field-cell";
+      const cls = p._match && p._match[f];
+      if (cls === "match" || cls === "diff" || cls === "miss") cell.classList.add(cls);
+
+      const fl = document.createElement("label");
+      fl.textContent = FIELD_LABELS[f];
+      cell.appendChild(fl);
+
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = p[f] == null ? "" : p[f];
+      inp.placeholder = "—";
+      inp.addEventListener("input", (e) => { extractedProducts[idx][f] = e.target.value; });
+      inp.addEventListener("change", () => { matchAll(); render(); });
+      cell.appendChild(inp);
+      grid.appendChild(cell);
+    });
+
+    wrap.appendChild(grid);
+    body.appendChild(wrap);
+  });
+
+  card.appendChild(body);
+
+  const foot = document.createElement("div");
+  foot.className = "product-foot";
+  const left = document.createElement("div");
+  left.textContent = "商品 " + (idx + 1) + " / " + extractedProducts.length;
+  foot.appendChild(left);
+
+  const del = document.createElement("button");
+  del.className = "del-row";
+  del.textContent = "🗑 削除";
+  del.onclick = () => {
+    if (confirm("この商品を削除しますか？")) {
+      extractedProducts.splice(idx, 1);
+      render();
+    }
+  };
+  foot.appendChild(del);
+  card.appendChild(foot);
+
+  return card;
+}
+
+function render() {
+  const list = document.getElementById("productList");
+  clearChildren(list);
+  if (!extractedProducts.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    const icon = document.createElement("div");
+    icon.className = "empty-icon";
+    icon.textContent = "✨";
+    const p = document.createElement("p");
+    multiLine(p, ["左のリストから案件を選択してください"]);
+    empty.appendChild(icon);
+    empty.appendChild(p);
+    list.appendChild(empty);
+    return;
+  }
+  extractedProducts.forEach((p, idx) => list.appendChild(buildProductCard(p, idx)));
+}
+
+function addRow() {
+  const empty = Object.fromEntries(FIELDS.map((f) => [f, ""]));
+  empty._match = {};
+  extractedProducts.push(empty);
+  render();
+}
+
+async function saveProject() {
+  if (!currentCaseId) { alert("案件が選択されていません"); return; }
+  if (!extractedProducts.length) { alert("保存対象がありません"); return; }
+  const btn = document.getElementById("saveBtn");
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  try {
+    const project = {
+      caseId: currentCaseId,
+      catalogFileName: document.getElementById("catalogName").textContent,
+      catalogFileId: currentFileId,
+      status: document.getElementById("info_status").value || "照合中",
+      shipping_date: document.getElementById("info_shipping_date").value,
+      deadline: document.getElementById("info_deadline").value,
+      supplier_code: document.getElementById("info_supplier_code").value,
+      memo: ""
+    };
+    const products = extractedProducts.map((p) => {
+      const statuses = FIELDS.map((f) => p._match && p._match[f]).filter(Boolean);
+      let match_status = "";
+      if (!statuses.length) match_status = "";
+      else if (statuses.every((s) => s === "miss")) match_status = "未登録";
+      else if (statuses.indexOf("diff") >= 0) match_status = "差分あり";
+      else match_status = "一致";
+      const out = {};
+      FIELDS.forEach((f) => { out[f] = p[f] || ""; });
+      out.match_status = match_status;
+      out.completed = false;
+      return out;
+    });
+    const data = await rpc("rpcSaveProject", project, products);
+    currentCaseId = data.caseId;
+    document.getElementById("caseIdPill").textContent = currentCaseId;
+    loadCaseList();
+    renderDashboard();
+    alert("✓ 保存しました\n案件ID: " + currentCaseId);
+  } catch (e) {
+    alert("保存に失敗しました。\n" + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 保存";
+  }
+}
+
+// ============== Page 3: 商品マスタ ==============
+async function reloadMaster() {
+  const btn = document.getElementById("reloadMasterBtn");
+  btn.disabled = true;
+  btn.textContent = "読込中…";
+  setMasterStatus("マスタ読込中…");
+  try {
+    const data = await rpc("rpcLoadMaster");
+    masterHeaders = data.headers || [];
+    masterRows = data.rows || [];
+    masterEditRows = masterRows.map((r) => Object.assign({}, r));
+    masterDirtyIndices = new Set();
+    indexMaster(masterHeaders);
+    setMasterStatus("✓ " + masterRows.length + " 行 · 列: [" + masterHeaders.join(", ") + "]");
+    renderMasterTable();
+  } catch (e) {
+    setMasterStatus("✗ 読込失敗: " + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🔄 再読込";
+  }
+}
+
+function setMasterStatus(text) {
+  document.getElementById("masterStatusBody").textContent = text;
+}
+
+function renderMasterTable() {
+  const wrap = document.getElementById("masterTableWrap");
+  clearChildren(wrap);
+
+  if (!masterHeaders.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    const icon = document.createElement("div");
+    icon.className = "empty-icon";
+    icon.textContent = "📚";
+    const p = document.createElement("p");
+    multiLine(p, ["「再読込」を押すか、CSV取込で", "マスタを読み込んでください"]);
+    empty.appendChild(icon);
+    empty.appendChild(p);
+    wrap.appendChild(empty);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "master-table";
+  const thead = document.createElement("thead");
+  const trh = document.createElement("tr");
+  masterHeaders.forEach((h) => {
+    const th = document.createElement("th");
+    th.textContent = h;
+    trh.appendChild(th);
+  });
+  const thAct = document.createElement("th");
+  thAct.className = "col-action";
+  thAct.textContent = "操作";
+  trh.appendChild(thAct);
+  thead.appendChild(trh);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  const filter = masterFilterText.toLowerCase();
+  let visible = 0;
+
+  masterEditRows.forEach((row, idx) => {
+    if (filter) {
+      const hay = masterHeaders.map((h) => String(row[h] || "")).join(" ").toLowerCase();
+      if (hay.indexOf(filter) < 0) return;
+    }
+    visible++;
+
+    const tr = document.createElement("tr");
+    if (masterDirtyIndices.has(idx)) tr.classList.add("dirty");
+
+    masterHeaders.forEach((h) => {
+      const td = document.createElement("td");
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.value = row[h] == null ? "" : row[h];
+      inp.addEventListener("input", (e) => {
+        masterEditRows[idx][h] = e.target.value;
+        masterDirtyIndices.add(idx);
+        tr.classList.add("dirty");
+      });
+      td.appendChild(inp);
+      tr.appendChild(td);
+    });
+
+    const tdAct = document.createElement("td");
+    tdAct.className = "col-action";
+    const del = document.createElement("button");
+    del.textContent = "🗑";
+    del.title = "この行を削除";
+    del.onclick = () => {
+      if (!confirm("この行を削除しますか？（保存するまでは反映されません）")) return;
+      masterEditRows.splice(idx, 1);
+      masterDirtyIndices = new Set(); // 全行に再印付けはせず、保存時に全件を見直す
+      masterEditRows.forEach((_, i) => masterDirtyIndices.add(i));
+      renderMasterTable();
+    };
+    tdAct.appendChild(del);
+    tr.appendChild(tdAct);
+
+    tbody.appendChild(tr);
+  });
+
+  if (visible === 0) {
+    const trEmpty = document.createElement("tr");
+    trEmpty.className = "empty-row";
+    const td = document.createElement("td");
+    td.colSpan = masterHeaders.length + 1;
+    td.textContent = "該当する行がありません";
+    trEmpty.appendChild(td);
+    tbody.appendChild(trEmpty);
+  }
+
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+}
+
+function addMasterRow() {
+  if (!masterHeaders.length) {
+    alert("先にマスタを読み込むか、CSVを取り込んでください");
+    return;
+  }
+  const empty = {};
+  masterHeaders.forEach((h) => { empty[h] = ""; });
+  masterEditRows.unshift(empty);
+  // 全indexを1ずつズラすので、簡略化：全行をdirty扱い
+  masterDirtyIndices = new Set();
+  masterEditRows.forEach((_, i) => masterDirtyIndices.add(i));
+  renderMasterTable();
+}
+
+async function saveMaster() {
+  if (!masterHeaders.length) { alert("ヘッダーがありません"); return; }
+  if (!confirm("商品マスタ全 " + masterEditRows.length + " 行を保存します。よろしいですか？\n（既存データは上書きされます）")) return;
+  const btn = document.getElementById("saveMasterBtn");
+  btn.disabled = true;
+  btn.textContent = "保存中…";
+  try {
+    const result = await rpc("rpcSaveMaster", masterHeaders, masterEditRows);
+    masterRows = masterEditRows.map((r) => Object.assign({}, r));
+    masterDirtyIndices = new Set();
+    indexMaster(masterHeaders);
+    setMasterStatus("✓ 保存完了 · " + result.saved + " 行");
+    renderMasterTable();
+    alert("✓ マスタを保存しました（" + result.saved + " 行）");
+  } catch (e) {
+    alert("保存失敗: " + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "💾 保存";
+  }
+}
+
+function onMasterCsvSelected(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const mode = document.getElementById("importMode").value;
+  const modeLabel = mode === "overwrite" ? "全件上書き" : "追記";
+  if (!confirm(`「${file.name}」を【${modeLabel}】モードでマスタに取込みます。よろしいですか？`)) {
+    e.target.value = "";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    const csvText = ev.target.result;
+    setMasterStatus("CSV取込中…（" + (csvText.length / 1024).toFixed(1) + " KB）");
+    try {
+      const result = await rpc("rpcImportMasterCsv", csvText, mode);
+      const cnt = result.saved != null ? result.saved : (result.appended || 0);
+      setMasterStatus("✓ CSV取込完了 · " + cnt + " 行 (" + modeLabel + ")");
+      alert("✓ 取込みました（" + cnt + " 行）");
+      reloadMaster();
+    } catch (err) {
+      setMasterStatus("✗ 取込失敗: " + err.message);
+      alert("取込失敗: " + err.message);
+    } finally {
+      e.target.value = "";
+    }
+  };
+  reader.readAsText(file, "UTF-8");
+}
+</script>

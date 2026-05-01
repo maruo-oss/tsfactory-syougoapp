@@ -1,0 +1,121 @@
+// =====================================================
+// Code.gs — Webアプリエントリポイント・RPC関数
+// =====================================================
+
+/** Webアプリとして開かれた時に呼ばれる */
+function doGet() {
+  return HtmlService.createTemplateFromFile("index")
+    .evaluate()
+    .setTitle("カタログOCR & 商品マスタ照合アプリ")
+    .addMetaTag("viewport", "width=device-width, initial-scale=1");
+}
+
+/** index.html から <?!= include('xxx') ?> で読み込むためのヘルパ */
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+/** スクリプトプロパティ取得（必須キーが欠けていたら例外） */
+function getProp_(key, required) {
+  const v = PropertiesService.getScriptProperties().getProperty(key);
+  if (required && !v) throw new Error(`スクリプトプロパティ「${key}」が未設定です`);
+  return v;
+}
+
+// ---------- フロントから呼ばれるRPC ----------
+
+/** CATALOG_FOLDER_ID 内のカタログを一括解析 */
+function rpcAnalyzeCatalogFolder() {
+  try {
+    const result = CatalogFolderService.analyzeAll();
+    return { ok: true, data: result };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** 商品マスタ全件をフロントへ返す（照合表示・差分計算は当面フロント側でも見せたいため） */
+function rpcLoadMaster() {
+  try {
+    const rows = MasterService.loadAll();
+    return { ok: true, data: rows };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** 案件＋抽出データを保存（既存案件は上書き） */
+function rpcSaveProject(project, products) {
+  try {
+    const caseId = SheetService.saveProject(project, products);
+    return { ok: true, data: { caseId: caseId } };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** 案件一覧を取得 */
+function rpcListProjects() {
+  try {
+    return { ok: true, data: SheetService.listProjects() };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** 案件詳細（抽出データ含む）を取得 */
+function rpcGetProject(caseId) {
+  try {
+    return { ok: true, data: SheetService.getProject(caseId) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** マスタを保存（全件上書き） */
+function rpcSaveMaster(headers, rows) {
+  try {
+    const result = MasterEditService.saveAll(headers, rows);
+    return { ok: true, data: result };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** マスタCSVを取込 (mode: 'overwrite' or 'append') */
+function rpcImportMasterCsv(csvText, mode) {
+  try {
+    const result = MasterEditService.importCsv(csvText, mode);
+    return { ok: true, data: result };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** 案件のステータスを更新 */
+function rpcUpdateStatus(caseId, status) {
+  try {
+    return { ok: true, data: SheetService.updateStatus(caseId, status) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+/** スクリプトプロパティの設定状況を返す（API Keyは伏字） */
+function rpcGetPropsStatus() {
+  const required = [
+    "GEMINI_API_KEY",
+    "GEMINI_MODEL",
+    "OUTPUT_FOLDER_ID",
+    "CATALOG_FOLDER_ID",
+    "MASTER_SHEET_ID",
+    "CUSTOMER_TEMPLATE_FOLDER_ID",
+  ];
+  const props = PropertiesService.getScriptProperties().getProperties();
+  const status = required.map((k) => ({
+    key: k,
+    set: !!props[k],
+    value: k === "GEMINI_API_KEY" && props[k] ? props[k].slice(0, 6) + "..." : (props[k] || ""),
+  }));
+  return { ok: true, data: status };
+}

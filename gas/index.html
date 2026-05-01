@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_top">
+<meta charset="UTF-8">
+<title>カタログOCR & 商品マスタ照合</title>
+<?!= include('ui_css'); ?>
+</head>
+<body>
+
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <div class="brand-mark">📕</div>
+      <div>
+        <div class="brand-name">カタログ照合アプリ</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="case-pill" id="caseIdPill">案件未選択</span>
+    </div>
+  </div>
+</header>
+
+<!-- ===== 共通シェル：左ナビ + 案件リスト + 中央ページ + 右プレビュー ===== -->
+<div class="app-grid" id="appGrid" data-mode="dashboard">
+
+  <!-- ====== 左ナビ（タブ） ====== -->
+  <nav class="nav-panel">
+    <button class="tab active" data-tab="dashboard">
+      <span class="tab-icon">📊</span>
+      <span class="tab-label">全体一覧</span>
+    </button>
+    <button class="tab" data-tab="analyze">
+      <span class="tab-icon">📂</span>
+      <span class="tab-label">カタログ解析</span>
+    </button>
+    <button class="tab" data-tab="match">
+      <span class="tab-icon">🔗</span>
+      <span class="tab-label">照合・編集</span>
+    </button>
+    <button class="tab" data-tab="master">
+      <span class="tab-icon">📚</span>
+      <span class="tab-label">商品マスタ</span>
+    </button>
+  </nav>
+
+  <!-- ===== 左：案件リスト（pages 1, 2 のみ表示） ===== -->
+  <aside class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-head">
+        <h3>📋 案件一覧</h3>
+        <button id="refreshListBtn" class="sm" title="再読込">↻</button>
+      </div>
+      <div class="case-list" id="caseList">
+        <div class="empty-mini">読込中…</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== 中央：ページ別コンテンツ ===== -->
+  <main class="main-col">
+
+    <!-- ★ Page 0: ダッシュボード（全体一覧） ★ -->
+    <section class="page" data-page="dashboard">
+
+      <section class="panel toolbar-panel">
+        <div class="panel-title compact" style="border:none;padding:0;margin:0;">📊 全体ステータス一覧</div>
+        <button id="refreshDashboardBtn" class="sm">🔄 再読込</button>
+        <span class="hint-inline">案件カードをクリックすると照合・編集タブで開きます</span>
+      </section>
+
+      <section class="panel" style="padding:18px;">
+        <div class="dashboard-grid" id="dashboardGrid">
+          <div class="empty-state"><div class="empty-icon">📊</div><p>読込中…</p></div>
+        </div>
+      </section>
+
+    </section>
+
+    <!-- ★ Page 1: カタログ解析 ★ -->
+    <section class="page" data-page="analyze" hidden>
+
+      <section class="panel toolbar-panel">
+        <button id="analyzeBtn" class="primary lg">🔍 OCR解析実行</button>
+        <span class="hint-inline">Driveの <code>CATALOG_FOLDER_ID</code> 内の未処理ファイルを順次OCRします</span>
+      </section>
+
+      <section class="panel status-panel" id="analyzeStatus" style="display:none;">
+        <div class="panel-title compact">📊 解析結果</div>
+        <div id="analyzeBody" class="status-body"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title compact">📌 案件情報（読み取り専用）</div>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <label>案件ID</label>
+            <input type="text" id="info_case_id_a" placeholder="未選択" readonly>
+          </div>
+          <div class="meta-item">
+            <label>📅 入荷予定日</label>
+            <input type="text" id="info_shipping_date_a" placeholder="—" readonly>
+          </div>
+          <div class="meta-item">
+            <label>⏰ メーカー締切</label>
+            <input type="text" id="info_deadline_a" placeholder="—" readonly>
+          </div>
+          <div class="meta-item">
+            <label>📦 発注先コード</label>
+            <input type="text" id="info_supplier_code_a" placeholder="—" readonly>
+          </div>
+          <div class="meta-item">
+            <label>📁 ファイル名</label>
+            <input type="text" id="info_filename_a" placeholder="—" readonly>
+          </div>
+          <div class="meta-item">
+            <label>🏷 ステータス</label>
+            <input type="text" id="info_status_a" placeholder="—" readonly>
+          </div>
+        </div>
+        <p class="hint">案件をクリックすると、上のメタ情報と右のカタログプレビューが表示されます。</p>
+        <div style="margin-top:10px;">
+          <button id="goToEditBtn" class="primary" disabled>📝 この案件を編集する</button>
+        </div>
+      </section>
+
+    </section>
+
+    <!-- ★ Page 2: 照合・編集 ★ -->
+    <section class="page" data-page="match" hidden>
+
+      <section class="panel toolbar-panel">
+        <button id="loadMasterBtn" class="primary">🔗 マスタと照合</button>
+        <button id="addRowBtn">＋ 商品追加</button>
+        <button id="saveBtn" class="primary">💾 保存</button>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title compact">📌 案件情報</div>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <label>案件ID</label>
+            <input type="text" id="info_case_id" placeholder="未選択" readonly>
+          </div>
+          <div class="meta-item">
+            <label>📅 入荷予定日</label>
+            <input type="text" id="info_shipping_date" placeholder="—">
+          </div>
+          <div class="meta-item">
+            <label>⏰ メーカー締切</label>
+            <input type="text" id="info_deadline" placeholder="—">
+          </div>
+          <div class="meta-item">
+            <label>📦 発注先コード</label>
+            <input type="text" id="info_supplier_code" placeholder="—">
+          </div>
+          <div class="meta-item">
+            <label>🏷 ステータス</label>
+            <select id="info_status">
+              <option value="読込済">読込済</option>
+              <option value="照合中" selected>照合中</option>
+              <option value="補完待ち">補完待ち</option>
+              <option value="出力済">出力済</option>
+            </select>
+          </div>
+        </div>
+        <div id="masterStatus" class="master-status">マスタ未読込</div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          🛒 抽出商品
+          <span class="legend">
+            <span class="chip match">一致</span>
+            <span class="chip diff">差分</span>
+            <span class="chip miss">未登録</span>
+          </span>
+        </div>
+        <div id="productList" class="product-list">
+          <div class="empty-state">
+            <div class="empty-icon">✨</div>
+            <p>左のリストから案件を選択してください</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title">
+          📤 顧客フォーマット出力
+          <span class="badge-warn">未実装</span>
+        </div>
+        <div class="customer-buttons">
+          <button class="customer" data-customer="A社">
+            <span class="cust-icon">🏢</span>
+            <span class="cust-name">A社</span>
+          </button>
+          <button class="customer" data-customer="B社">
+            <span class="cust-icon">🏢</span>
+            <span class="cust-name">B社</span>
+          </button>
+          <button class="customer" data-customer="C社">
+            <span class="cust-icon">🏢</span>
+            <span class="cust-name">C社</span>
+          </button>
+          <button class="customer" data-customer="共通">
+            <span class="cust-icon">📋</span>
+            <span class="cust-name">共通</span>
+          </button>
+        </div>
+      </section>
+
+    </section>
+
+    <!-- ★ Page 3: 商品マスタ ★ -->
+    <section class="page" data-page="master" hidden>
+
+      <section class="panel toolbar-panel master-toolbar">
+        <input type="search" id="masterSearch" class="search-input" placeholder="🔍 品番・JAN・商品名で検索…">
+        <label for="masterCsvFile" class="upload-label-sm">
+          <span>📥</span><span>CSV/Excel取込</span>
+          <input type="file" id="masterCsvFile" accept=".csv,.tsv,text/csv" hidden>
+        </label>
+        <select id="importMode">
+          <option value="overwrite">全件上書き</option>
+          <option value="append">追記</option>
+        </select>
+        <button id="addMasterRowBtn">＋ 行追加</button>
+        <button id="saveMasterBtn" class="primary">💾 保存</button>
+        <button id="reloadMasterBtn">🔄 再読込</button>
+      </section>
+
+      <section class="panel" id="masterStatusPanel">
+        <div class="status-body" id="masterStatusBody">マスタ未読込</div>
+      </section>
+
+      <section class="panel master-table-panel">
+        <div class="table-wrap" id="masterTableWrap">
+          <div class="empty-state">
+            <div class="empty-icon">📚</div>
+            <p>「再読込」を押すか、CSV取込で<br>マスタを読み込んでください</p>
+          </div>
+        </div>
+      </section>
+
+    </section>
+
+  </main>
+
+  <!-- ===== 右：カタログプレビュー（pages 1, 2 のみ） ===== -->
+  <aside class="catalog-side">
+    <div class="catalog-head">
+      <h3>📖 原本カタログ</h3>
+      <span class="catalog-name" id="catalogName">—</span>
+    </div>
+    <div id="catalogPreview" class="catalog-preview empty">
+      <div class="empty-icon">🖼</div>
+      <p>案件を選択すると<br>カタログがここに表示されます</p>
+    </div>
+  </aside>
+
+</div>
+
+<?!= include('ui_js'); ?>
+</body>
+</html>

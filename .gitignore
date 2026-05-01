@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+.claude/
+
+# Local PNG screenshots
+{*.png}
+
+# Sample catalog (large file, use git-lfs or exclude)
+LINE_ALBUM_*.jpg
