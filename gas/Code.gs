@@ -26,10 +26,14 @@ function getProp_(key, required) {
 
 /** CATALOG_FOLDER_ID 内のカタログを一括解析 */
 function rpcAnalyzeCatalogFolder() {
+  Logger.log("rpcAnalyzeCatalogFolder: 呼び出された");
   try {
+    Logger.log("rpcAnalyzeCatalogFolder: CatalogFolderService.analyzeAll を呼ぶ");
     const result = CatalogFolderService.analyzeAll();
+    Logger.log("rpcAnalyzeCatalogFolder: 成功 result=" + JSON.stringify(result));
     return { ok: true, data: result };
   } catch (e) {
+    Logger.log("rpcAnalyzeCatalogFolder: 例外発生 message=" + (e && e.message) + " stack=" + (e && e.stack));
     return { ok: false, error: e.message };
   }
 }

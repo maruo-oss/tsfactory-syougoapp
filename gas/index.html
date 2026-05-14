@@ -107,10 +107,6 @@
             <input type="text" id="info_deadline_a" placeholder="—" readonly>
           </div>
           <div class="meta-item">
-            <label>📦 発注先コード</label>
-            <input type="text" id="info_supplier_code_a" placeholder="—" readonly>
-          </div>
-          <div class="meta-item">
             <label>📁 ファイル名</label>
             <input type="text" id="info_filename_a" placeholder="—" readonly>
           </div>
@@ -122,6 +118,36 @@
         <p class="hint">案件をクリックすると、上のメタ情報と右のカタログプレビューが表示されます。</p>
         <div style="margin-top:10px;">
           <button id="goToEditBtn" class="primary" disabled>📝 この案件を編集する</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-title compact">🛒 抽出商品（読み取り専用）</div>
+        <div id="analyzeProductsWrap" class="table-wrap">
+          <table class="master-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>シリーズ</th>
+                <th>商品名</th>
+                <th>入数</th>
+                <th>サイズ</th>
+                <th>パッケージサイズ</th>
+                <th>容量</th>
+                <th>BOX構成</th>
+                <th>重さ</th>
+                <th>材質</th>
+                <th>原産国</th>
+                <th>上代</th>
+                <th>発注先コード</th>
+                <th>メーカー品番</th>
+                <th>JANコード</th>
+              </tr>
+            </thead>
+            <tbody id="analyzeProductsBody">
+              <tr class="empty-row"><td colspan="15">案件を選択するとOCRで抽出された商品が表示されます</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -152,16 +178,12 @@
             <input type="text" id="info_deadline" placeholder="—">
           </div>
           <div class="meta-item">
-            <label>📦 発注先コード</label>
-            <input type="text" id="info_supplier_code" placeholder="—">
-          </div>
-          <div class="meta-item">
             <label>🏷 ステータス</label>
             <select id="info_status">
-              <option value="読込済">読込済</option>
-              <option value="照合中" selected>照合中</option>
-              <option value="補完待ち">補完待ち</option>
-              <option value="出力済">出力済</option>
+              <option value="解析済み">解析済み</option>
+              <option value="解析編集済み" selected>解析編集済み</option>
+              <option value="照合済み">照合済み</option>
+              <option value="最終編集済み">最終編集済み</option>
             </select>
           </div>
         </div>

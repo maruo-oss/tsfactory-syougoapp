@@ -6,30 +6,32 @@
 
 const FIELDS = [
   "series", "name", "quantity", "size", "package_size",
-  "weight", "material", "origin", "target_age",
-  "price", "maker_code", "jan"
+  "capacity", "box_spec",
+  "weight", "material", "origin",
+  "price", "supplier_code", "maker_code", "jan"
 ];
 
 const FIELD_LABELS = {
   series: "シリーズ", name: "商品名",
   quantity: "入数", size: "サイズ", package_size: "パッケージサイズ",
-  weight: "重さ", material: "材質", origin: "原産国", target_age: "対象年令",
-  price: "上代", maker_code: "メーカー品番", jan: "JANコード"
+  capacity: "容量", box_spec: "BOX構成",
+  weight: "重さ", material: "材質", origin: "原産国",
+  price: "上代", supplier_code: "発注先コード", maker_code: "メーカー品番", jan: "JANコード"
 };
 
 const FIELD_GROUPS = [
   { label: "✦ 基本情報",   fields: ["series", "name"] },
-  { label: "✦ 商品情報",   fields: ["quantity", "size", "package_size", "price"] },
-  { label: "✦ 物性",       fields: ["weight", "material", "origin", "target_age"] },
-  { label: "✦ 識別コード", fields: ["maker_code", "jan"] }
+  { label: "✦ 商品情報",   fields: ["quantity", "size", "package_size", "capacity", "box_spec", "price"] },
+  { label: "✦ 物性",       fields: ["weight", "material", "origin"] },
+  { label: "✦ 識別コード", fields: ["supplier_code", "maker_code", "jan"] }
 ];
 
 let currentTab = "dashboard";
 const STATUS_LIST = [
-  { key: "読込済",   label: "📥 読込済",   hint: "OCR解析済 · 照合待ち" },
-  { key: "照合中",   label: "🔍 照合中",   hint: "マスタと突合せ中" },
-  { key: "補完待ち", label: "✏️ 補完待ち", hint: "材質・原産国などの手動補完が必要" },
-  { key: "出力済",   label: "✓ 出力済",    hint: "顧客フォーマット出力完了" }
+  { key: "解析済み",       label: "📥 解析済み",       hint: "OCR解析完了" },
+  { key: "解析編集済み",   label: "✏️ 解析編集済み",   hint: "解析結果の手動編集完了" },
+  { key: "照合済み",       label: "🔍 照合済み",       hint: "マスタとの照合完了" },
+  { key: "最終編集済み",   label: "✓ 最終編集済み",    hint: "最終チェック・編集完了" }
 ];
 let currentCaseId = "";
 let currentFileId = "";
@@ -68,10 +70,19 @@ function rpc(name) {
   return new Promise((resolve, reject) => {
     google.script.run
       .withSuccessHandler((res) => {
-        if (res && res.ok) resolve(res.data);
-        else reject(new Error((res && res.error) || "unknown error"));
+        if (res && res.ok) { resolve(res.data); return; }
+        if (res && !res.ok) {
+          reject(new Error(res.error || (name + ": サーバ側で空のエラーが返りました")));
+          return;
+        }
+        // res が null/undefined のケース。google.script.run は戻り値に Date など
+        // 非対応型が含まれていると success ハンドラに undefined を渡してくる。
+        reject(new Error(name + ": サーバから空の応答(戻り値のシリアライズ失敗の可能性)"));
       })
-      .withFailureHandler((err) => reject(err))
+      .withFailureHandler((err) => {
+        const msg = (err && (err.message || err.toString())) || (name + ": 不明なサーバエラー");
+        reject(new Error(msg));
+      })
       [name].apply(null, args);
   });
 }
@@ -143,9 +154,7 @@ function switchTab(name) {
   if (name === "dashboard") {
     renderDashboard();
   }
-  if (name === "match" && currentCaseId) {
-    autoStatusToReviewing();
-  }
+  // 自動ステータス遷移は無効化（ユーザが明示的に変更したときのみ更新）
 }
 
 // ============== Dashboard (Page 0) ==============
@@ -171,7 +180,7 @@ async function renderDashboard() {
     const groups = {};
     STATUS_LIST.forEach((s) => { groups[s.key] = []; });
     (list || []).forEach((c) => {
-      const status = String(c["ステータス"] || "読込済");
+      const status = String(c["ステータス"] || "解析済み");
       if (!groups[status]) groups[status] = [];
       groups[status].push(c);
     });
@@ -315,7 +324,6 @@ async function loadCase(caseId) {
     setVal("info_case_id_a", caseId);
     setVal("info_shipping_date_a", data.project["入荷予定日"] || "");
     setVal("info_deadline_a", data.project["メーカー締切"] || "");
-    setVal("info_supplier_code_a", data.project["発注先コード"] || "");
     setVal("info_filename_a", data.project["カタログファイル名"] || "");
     setVal("info_status_a", data.project["ステータス"] || "");
 
@@ -323,8 +331,7 @@ async function loadCase(caseId) {
     setVal("info_case_id", caseId);
     setVal("info_shipping_date", data.project["入荷予定日"] || "");
     setVal("info_deadline", data.project["メーカー締切"] || "");
-    setVal("info_supplier_code", data.project["発注先コード"] || "");
-    setVal("info_status", data.project["ステータス"] || "照合中");
+    setVal("info_status", data.project["ステータス"] || "解析編集済み");
 
     const fileName = data.project["カタログファイル名"] || "—";
     document.getElementById("catalogName").textContent = fileName;
@@ -336,22 +343,24 @@ async function loadCase(caseId) {
       quantity: row["入数"] || "",
       size: row["サイズ"] || "",
       package_size: row["パッケージサイズ"] || "",
+      capacity: row["容量"] || "",
+      box_spec: row["BOX構成"] || "",
       weight: row["重さ"] || "",
       material: row["材質"] || "",
       origin: row["原産国"] || "",
-      target_age: row["対象年令"] || "",
       price: row["上代"] || "",
+      supplier_code: row["発注先コード"] || "",
       maker_code: row["メーカー品番"] || "",
       jan: row["JANコード"] || "",
       _match: {}
     }));
     if (masterRows.length) matchAll();
     render();
+    renderAnalyzeProductsReadonly();
     loadCaseList();
     document.getElementById("goToEditBtn").disabled = false;
 
-    // Page 2 にいるなら自動でステータスを照合中に
-    if (currentTab === "match") autoStatusToReviewing();
+    // 自動ステータス遷移は無効化（ステータス変更はドロップダウンの手動操作のみ）
   } catch (e) {
     alert("案件読込に失敗しました: " + e.message);
   }
@@ -362,21 +371,6 @@ function setVal(id, v) {
   if (!el) return;
   if (el.tagName === "SELECT") el.value = v || "";
   else el.value = v || "";
-}
-
-async function autoStatusToReviewing() {
-  if (!currentCaseId) return;
-  const cur = document.getElementById("info_status").value;
-  if (cur !== "読込済") return;
-  try {
-    await rpc("rpcUpdateStatus", currentCaseId, "照合中");
-    setVal("info_status", "照合中");
-    setVal("info_status_a", "照合中");
-    loadCaseList();
-    renderDashboard();
-  } catch (e) {
-    // 失敗してもUIは継続
-  }
 }
 
 async function onStatusChange(e) {
@@ -432,9 +426,15 @@ async function analyzeFolder() {
   try {
     const res = await rpc("rpcAnalyzeCatalogFolder");
     clearChildren(body);
-    addStat(body, "📁 フォルダ", res.folderName || "—", "");
+    addStat(body, "📁 処理前フォルダ", res.folderName || "—", "");
+    if (res.processedFolderName) {
+      addStat(body, "📁 処理後フォルダ", res.processedFolderName, "");
+    }
     addStat(body, "✓ 新規処理", res.processed + " 件", "ok");
     addStat(body, "↷ スキップ", res.skipped + " 件 (処理済)", "skip");
+    if (res.processedFolderName) {
+      addStat(body, "➡ 移動済", (res.moved || 0) + " 件", "ok");
+    }
     if (res.errors && res.errors.length) {
       addStat(body, "✗ エラー", res.errors.length + " 件", "err");
       const err = document.createElement("div");
@@ -509,30 +509,99 @@ function normalize(v) {
   return String(v == null ? "" : v).trim().toUpperCase().replace(/\s+/g, "");
 }
 
+// バイグラム Dice係数（0〜1）。日本語文字列の類似度を測るためシンプルに実装。
+function fuzzyScore(a, b) {
+  const na = normalize(a);
+  const nb = normalize(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  const grams = (s) => {
+    const set = new Set();
+    if (s.length < 2) { if (s) set.add(s); return set; }
+    for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2));
+    return set;
+  };
+  const A = grams(na), B = grams(nb);
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  A.forEach((g) => { if (B.has(g)) inter++; });
+  return (2 * inter) / (A.size + B.size);
+}
+
+const FUZZY_THRESHOLD = 0.6;
+
+function findFuzzyMasterRow(p, nameCol, serCol) {
+  const target = ((p.name || "") + " " + (p.series || "")).trim();
+  if (!target) return null;
+  if (!nameCol && !serCol) return null;
+  let best = null;
+  let bestScore = FUZZY_THRESHOLD;
+  for (const row of masterRows) {
+    const masterText = (
+      ((nameCol && row[nameCol]) || "") + " " + ((serCol && row[serCol]) || "")
+    ).trim();
+    if (!masterText) continue;
+    const score = fuzzyScore(target, masterText);
+    if (score > bestScore) {
+      bestScore = score;
+      best = row;
+    }
+  }
+  if (best) best.__fuzzyScore = bestScore;
+  return best;
+}
+
+// マスタ側で各フィールド値を取得するための列名候補
+const MASTER_COL_MAP = {
+  jan: ["JAN", "JANコード", "jan"],
+  maker_code: ["メーカー品番", "品番", "maker_code"],
+  series: ["シリーズ", "キャラクター", "series"],
+  name: ["商品名", "name"],
+  quantity: ["入数", "quantity"],
+  size: ["サイズ", "size"],
+  price: ["上代", "price"]
+};
+
 function matchAll() {
+  const nameCol = masterHeaders.find((c) => /商品名|name/i.test(c));
+  const serCol  = masterHeaders.find((c) => /シリーズ|キャラクター|series/i.test(c));
+
   for (const p of extractedProducts) {
     p._match = {};
+    p._masterRow = null;
+    p._masterValues = {};
+    p._matchType = null;
+    p._fuzzyScore = 0;
+
     if (!masterRows.length) continue;
-    const masterRow =
-      (p.jan && masterByJan.get(normalize(p.jan))) ||
-      (p.maker_code && masterByMakerCode.get(normalize(p.maker_code)));
+
+    // ① JAN完全一致 → ② 品番完全一致 → ③ 商品名+シリーズの類似マッチ
+    let masterRow = (p.jan && masterByJan.get(normalize(p.jan))) || null;
+    if (!masterRow) {
+      masterRow = (p.maker_code && masterByMakerCode.get(normalize(p.maker_code))) || null;
+    }
+    let matchType = masterRow ? "exact" : null;
+    if (!masterRow) {
+      masterRow = findFuzzyMasterRow(p, nameCol, serCol);
+      if (masterRow) {
+        matchType = "fuzzy";
+        p._fuzzyScore = masterRow.__fuzzyScore || 0;
+      }
+    }
+
     if (!masterRow) {
       for (const f of FIELDS) p._match[f] = "miss";
       continue;
     }
-    const map = {
-      jan: ["JAN", "JANコード", "jan"],
-      maker_code: ["メーカー品番", "品番", "maker_code"],
-      series: ["シリーズ", "キャラクター", "series"],
-      name: ["商品名", "name"],
-      quantity: ["入数", "quantity"],
-      size: ["サイズ", "size"],
-      price: ["上代", "price"]
-    };
+
+    p._masterRow = masterRow;
+    p._matchType = matchType;
+
     for (const f of FIELDS) {
-      const cands = map[f] || [];
+      const cands = MASTER_COL_MAP[f] || [];
       const masterVal = cands.map((c) => masterRow[c]).find((v) => v != null && v !== "");
       if (masterVal == null) { p._match[f] = "none"; continue; }
+      p._masterValues[f] = masterVal;
       p._match[f] = (normalize(p[f]) === normalize(masterVal)) ? "match" : "diff";
     }
   }
@@ -564,6 +633,10 @@ function buildProductCard(p, idx) {
   const statuses = FIELDS.map((f) => p._match && p._match[f]).filter(Boolean);
   if (!masterRows.length) head.appendChild(makeChip("マスタ未読", "none"));
   else if (statuses.every((s) => s === "miss")) head.appendChild(makeChip("未登録", "miss"));
+  else if (p._matchType === "fuzzy") {
+    const pct = Math.round((p._fuzzyScore || 0) * 100);
+    head.appendChild(makeChip("🔍 類似マッチ " + pct + "%", "diff"));
+  }
   else if (statuses.indexOf("diff") >= 0) head.appendChild(makeChip("差分あり", "diff"));
   else head.appendChild(makeChip("一致", "match"));
 
@@ -600,6 +673,32 @@ function buildProductCard(p, idx) {
       inp.addEventListener("input", (e) => { extractedProducts[idx][f] = e.target.value; });
       inp.addEventListener("change", () => { matchAll(); render(); });
       cell.appendChild(inp);
+
+      // マスタ値ヒント（差分が分かりやすいよう、該当するときだけ inline 表示）
+      if (cls === "diff" && p._masterValues && p._masterValues[f] != null) {
+        const hint = document.createElement("div");
+        hint.className = "master-hint";
+        const lbl = document.createElement("span");
+        lbl.className = "master-hint-label";
+        lbl.textContent = "マスタ：";
+        const val = document.createElement("span");
+        val.className = "master-hint-value";
+        val.textContent = p._masterValues[f];
+        const apply = document.createElement("button");
+        apply.type = "button";
+        apply.className = "master-hint-apply";
+        apply.textContent = "↓適用";
+        apply.title = "マスタ値で上書き";
+        apply.onclick = () => {
+          extractedProducts[idx][f] = String(p._masterValues[f]);
+          matchAll();
+          render();
+        };
+        hint.appendChild(lbl);
+        hint.appendChild(val);
+        hint.appendChild(apply);
+        cell.appendChild(hint);
+      }
       grid.appendChild(cell);
     });
 
@@ -628,6 +727,42 @@ function buildProductCard(p, idx) {
   card.appendChild(foot);
 
   return card;
+}
+
+function renderAnalyzeProductsReadonly() {
+  const body = document.getElementById("analyzeProductsBody");
+  if (!body) return;
+  clearChildren(body);
+  if (!extractedProducts.length) {
+    const tr = document.createElement("tr");
+    tr.className = "empty-row";
+    const td = document.createElement("td");
+    td.colSpan = 15;
+    td.textContent = "案件を選択するとOCRで抽出された商品が表示されます";
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  const cols = ["series", "name", "quantity", "size", "package_size",
+                "capacity", "box_spec",
+                "weight", "material", "origin", "price",
+                "supplier_code", "maker_code", "jan"];
+  extractedProducts.forEach((p, idx) => {
+    const tr = document.createElement("tr");
+    const num = document.createElement("td");
+    num.textContent = idx + 1;
+    num.style.padding = "7px 10px";
+    num.style.color = "var(--muted)";
+    tr.appendChild(num);
+    cols.forEach((f) => {
+      const td = document.createElement("td");
+      td.textContent = p[f] || "—";
+      td.style.padding = "7px 10px";
+      if (!p[f]) td.style.color = "var(--muted)";
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
 }
 
 function render() {
@@ -667,10 +802,9 @@ async function saveProject() {
       caseId: currentCaseId,
       catalogFileName: document.getElementById("catalogName").textContent,
       catalogFileId: currentFileId,
-      status: document.getElementById("info_status").value || "照合中",
+      status: document.getElementById("info_status").value || "解析編集済み",
       shipping_date: document.getElementById("info_shipping_date").value,
       deadline: document.getElementById("info_deadline").value,
-      supplier_code: document.getElementById("info_supplier_code").value,
       memo: ""
     };
     const products = extractedProducts.map((p) => {

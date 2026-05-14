@@ -571,6 +571,52 @@ select:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3p
 .field-cell.diff  > label { color: var(--diff-fg); }
 .field-cell.miss  > label { color: var(--miss-fg); }
 
+/* マスタ値の inline ヒント（差分時のみ表示） */
+.master-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 3px 7px;
+  background: var(--match);
+  border: 1px solid var(--match-border);
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--match-fg);
+  word-break: break-all;
+}
+.master-hint-label {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.master-hint-value {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+  color: var(--text);
+  font-weight: 600;
+}
+.master-hint-apply {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  font-size: 9px;
+  font-weight: 700;
+  background: white;
+  color: var(--primary);
+  border: 1px solid var(--accent-light);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.master-hint-apply:hover {
+  background: var(--primary);
+  color: white;
+  border-color: var(--primary);
+}
+
 .product-foot {
   display: flex;
   justify-content: space-between;
@@ -738,10 +784,10 @@ button.customer:hover {
   gap: 8px;
   min-height: 300px;
 }
-.status-column[data-status="読込済"]   { border-top: 4px solid #6b7fb5; }
-.status-column[data-status="照合中"]   { border-top: 4px solid var(--accent); }
-.status-column[data-status="補完待ち"] { border-top: 4px solid var(--diff-border); }
-.status-column[data-status="出力済"]   { border-top: 4px solid var(--match-border); }
+.status-column[data-status="解析済み"]       { border-top: 4px solid #6b7fb5; }
+.status-column[data-status="解析編集済み"]   { border-top: 4px solid var(--accent); }
+.status-column[data-status="照合済み"]       { border-top: 4px solid var(--diff-border); }
+.status-column[data-status="最終編集済み"]   { border-top: 4px solid var(--match-border); }
 
 .status-col-head {
   display: flex;
@@ -768,10 +814,10 @@ button.customer:hover {
   color: var(--muted);
   font-family: ui-monospace, monospace;
 }
-.status-column[data-status="読込済"] .status-col-count   { color: #6b7fb5; border-color: #c1ccdf; }
-.status-column[data-status="照合中"] .status-col-count   { color: var(--primary); border-color: var(--accent-light); background: var(--primary-soft); }
-.status-column[data-status="補完待ち"] .status-col-count { color: var(--diff-fg); border-color: var(--diff-border); background: var(--diff); }
-.status-column[data-status="出力済"] .status-col-count   { color: var(--match-fg); border-color: var(--match-border); background: var(--match); }
+.status-column[data-status="解析済み"] .status-col-count       { color: #6b7fb5; border-color: #c1ccdf; }
+.status-column[data-status="解析編集済み"] .status-col-count   { color: var(--primary); border-color: var(--accent-light); background: var(--primary-soft); }
+.status-column[data-status="照合済み"] .status-col-count       { color: var(--diff-fg); border-color: var(--diff-border); background: var(--diff); }
+.status-column[data-status="最終編集済み"] .status-col-count   { color: var(--match-fg); border-color: var(--match-border); background: var(--match); }
 
 .dashboard-card {
   background: white;

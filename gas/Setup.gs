@@ -18,7 +18,6 @@ const HEADERS_PROJECT = [
   "商品件数",
   "入荷予定日",
   "メーカー締切",
-  "発注先コード",
   "出力済顧客",
   "備考",
 ];
@@ -31,18 +30,20 @@ const HEADERS_EXTRACT = [
   "入数",
   "サイズ",
   "パッケージサイズ",
+  "容量",
+  "BOX構成",
   "重さ",
   "材質",
   "原産国",
-  "対象年令",
   "上代",
+  "発注先コード",
   "メーカー品番",
   "JANコード",
   "マスタ照合結果",
   "補完済",
 ];
 
-const STATUS_VALUES = ["読込済", "照合中", "補完待ち", "出力済"];
+const STATUS_VALUES = ["解析済み", "解析編集済み", "照合済み", "最終編集済み"];
 const MATCH_VALUES = ["一致", "差分あり", "未登録"];
 
 // ---------- メニュー登録 ----------
@@ -84,7 +85,27 @@ function initializeSheets() {
     doneRange.insertCheckboxes();
   });
 
-  ui.alert("初期化完了", "「案件管理」「抽出データ」シートを準備しました。", ui.ButtonSet.OK);
+  setupPromptSheet_(ss);
+
+  ui.alert("初期化完了", "「案件管理」「抽出データ」「プロンプトシート」を準備しました。", ui.ButtonSet.OK);
+}
+
+// ---------- プロンプトシート初期化 ----------
+// 既存セルに内容があれば上書きせず保持。空ならデフォルトプロンプトを書き込む。
+function setupPromptSheet_(ss) {
+  let sheet = ss.getSheetByName(SHEET_PROMPT);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_PROMPT);
+  }
+  const cell = sheet.getRange(1, 1);
+  const current = String(cell.getValue() || "").trim();
+  if (!current) {
+    cell.setValue(DEFAULT_OCR_PROMPT);
+  }
+  cell.setWrap(true);
+  cell.setVerticalAlignment("top");
+  sheet.setColumnWidth(1, 720);
+  sheet.setRowHeight(1, 600);
 }
 
 // ---------- 内部ユーティリティ ----------
@@ -130,6 +151,7 @@ function showScriptProperties() {
     "GEMINI_MODEL",
     "OUTPUT_FOLDER_ID",
     "CATALOG_FOLDER_ID",
+    "CATALOG_PROCESSED_FOLDER_ID",
     "MASTER_SHEET_ID",
     "CUSTOMER_TEMPLATE_FOLDER_ID",
   ];

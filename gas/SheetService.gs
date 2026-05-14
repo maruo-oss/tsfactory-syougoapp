@@ -6,8 +6,9 @@ const SheetService = (function () {
 
   const PRODUCT_FIELDS = [
     "series", "name", "quantity", "size", "package_size",
-    "weight", "material", "origin", "target_age",
-    "price", "maker_code", "jan"
+    "capacity", "box_spec",
+    "weight", "material", "origin",
+    "price", "supplier_code", "maker_code", "jan"
   ];
 
   function getSheets_() {
@@ -39,9 +40,10 @@ const SheetService = (function () {
   function findProjectRow_(projectSheet, caseId) {
     const lastRow = projectSheet.getLastRow();
     if (lastRow < 2) return -1;
+    const target = String(caseId);
     const ids = projectSheet.getRange(2, 1, lastRow - 1, 1).getValues();
     for (let i = 0; i < ids.length; i++) {
-      if (ids[i][0] === caseId) return i + 2;
+      if (String(ids[i][0]) === target) return i + 2;
     }
     return -1;
   }
@@ -49,9 +51,10 @@ const SheetService = (function () {
   function deleteExtractRowsByCaseId_(extractSheet, caseId) {
     const lastRow = extractSheet.getLastRow();
     if (lastRow < 2) return;
+    const target = String(caseId);
     const ids = extractSheet.getRange(2, 1, lastRow - 1, 1).getValues();
     for (let i = ids.length - 1; i >= 0; i--) {
-      if (ids[i][0] === caseId) {
+      if (String(ids[i][0]) === target) {
         extractSheet.deleteRow(i + 2);
       }
     }
@@ -82,18 +85,18 @@ const SheetService = (function () {
         project.catalogFileName || "",
         project.catalogFileId || "",
         project.takenAt || now,
-        project.status || "読込済",
+        project.status || "解析済み",
         project.owner || Session.getActiveUser().getEmail(),
         (products || []).length,
         project.shipping_date || "",
         project.deadline || "",
-        project.supplier_code || "",
         project.customers || "",
         project.memo || ""
       ];
       projectSheet.getRange(row, 1, 1, projectRow.length).setValues([projectRow]);
 
       // 子テーブル：いったん削除して入れ直す
+      Logger.log("saveProject: caseId=" + caseId + " products.length=" + (products ? products.length : -1) + " extractSheet=" + extractSheet.getName());
       deleteExtractRowsByCaseId_(extractSheet, caseId);
       if (products && products.length) {
         const rows = products.map((p, i) => [
@@ -104,23 +107,49 @@ const SheetService = (function () {
           p.quantity || "",
           p.size || "",
           p.package_size || "",
+          p.capacity || "",
+          p.box_spec || "",
           p.weight || "",
           p.material || "",
           p.origin || "",
-          p.target_age || "",
           p.price || "",
+          p.supplier_code || "",
           p.maker_code || "",
           p.jan || "",
           p.match_status || "",
           p.completed === true
         ]);
         const startRow = extractSheet.getLastRow() + 1;
+        Logger.log("saveProject: writing " + rows.length + " rows at row " + startRow + ", cols=" + rows[0].length + ", extractSheet.maxCols=" + extractSheet.getMaxColumns());
         extractSheet.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
+        Logger.log("saveProject: extract write OK");
       }
       return caseId;
     } finally {
       lock.releaseLock();
     }
+  }
+
+  // google.script.run の戻り値に Date が含まれるとシリアライズに失敗するため、
+  // セル値は文字列・数値・bool のみに正規化する。
+  function normalizeCell_(v) {
+    if (v == null) return "";
+    if (v instanceof Date) {
+      const tz = Session.getScriptTimeZone() || "Asia/Tokyo";
+      return Utilities.formatDate(v, tz, "yyyy-MM-dd HH:mm:ss");
+    }
+    if (typeof v === "number" || typeof v === "boolean") return v;
+    return String(v);
+  }
+
+  function rowToObject_(headers, row) {
+    const obj = {};
+    for (let i = 0; i < headers.length; i++) {
+      const key = String(headers[i] || "");
+      if (!key) continue;
+      obj[key] = normalizeCell_(row[i]);
+    }
+    return obj;
   }
 
   function listProjects() {
@@ -129,7 +158,7 @@ const SheetService = (function () {
     if (lastRow < 2) return [];
     const values = projectSheet.getRange(2, 1, lastRow - 1, projectSheet.getLastColumn()).getValues();
     const headers = projectSheet.getRange(1, 1, 1, projectSheet.getLastColumn()).getValues()[0];
-    return values.map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i]])));
+    return values.map((r) => rowToObject_(headers, r));
   }
 
   function getProject(caseId) {
@@ -138,19 +167,20 @@ const SheetService = (function () {
     const row = findProjectRow_(projectSheet, caseId);
     if (row < 0) throw new Error("案件IDが見つかりません: " + caseId);
     const projRow = projectSheet.getRange(row, 1, 1, projHeaders.length).getValues()[0];
-    const project = Object.fromEntries(projHeaders.map((h, i) => [h, projRow[i]]));
+    const project = rowToObject_(projHeaders, projRow);
 
     const lastRow = extractSheet.getLastRow();
     const products = [];
     if (lastRow >= 2) {
       const exHeaders = extractSheet.getRange(1, 1, 1, extractSheet.getLastColumn()).getValues()[0];
       const exData = extractSheet.getRange(2, 1, lastRow - 1, exHeaders.length).getValues();
+      const target = String(caseId);
       for (const r of exData) {
-        if (r[0] === caseId) {
-          products.push(Object.fromEntries(exHeaders.map((h, i) => [h, r[i]])));
+        if (String(r[0]) === target) {
+          products.push(rowToObject_(exHeaders, r));
         }
       }
-      products.sort((a, b) => (a["商品行No"] || 0) - (b["商品行No"] || 0));
+      products.sort((a, b) => (Number(a["商品行No"]) || 0) - (Number(b["商品行No"]) || 0));
     }
     return { project: project, products: products };
   }
