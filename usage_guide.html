@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>カタログ照合アプリ 使い方ガイド</title>
+<style>
+  :root {
+    --primary: #be185d;
+    --primary-soft: #fce7f3;
+    --primary-softer: #fdf2f8;
+    --accent: #ec4899;
+    --accent-light: #f9a8d4;
+    --gold: #b89230;
+    --border: #f1d4e3;
+    --border-soft: #f8e6ef;
+    --text: #1f1320;
+    --muted: #8a6a7a;
+    --bg: #fef9fb;
+    --match: #ecfdf5;
+    --match-fg: #047857;
+    --diff: #fffbeb;
+    --diff-fg: #92400e;
+    --miss: #fef2f2;
+    --miss-fg: #b91c1c;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  header {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--accent) 100%);
+    color: white;
+    padding: 36px 40px;
+    box-shadow: 0 2px 8px rgba(190, 24, 93, 0.15);
+  }
+  header h1 {
+    margin: 0;
+    font-size: 28px;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+    letter-spacing: 0.05em;
+  }
+  header p {
+    margin: 8px 0 0;
+    font-size: 14px;
+    opacity: 0.92;
+  }
+
+  main {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+  }
+
+  section {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px 28px;
+    margin-bottom: 18px;
+    box-shadow: 0 1px 3px rgba(190, 24, 93, 0.04);
+  }
+  section h2 {
+    margin: 0 0 14px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid var(--accent-light);
+    font-size: 19px;
+    color: var(--primary);
+    font-family: "Hiragino Mincho ProN", serif;
+    letter-spacing: 0.04em;
+  }
+  section h3 {
+    margin: 22px 0 10px;
+    font-size: 15px;
+    color: var(--gold);
+    letter-spacing: 0.06em;
+  }
+
+  ol, ul { padding-left: 22px; margin: 8px 0; }
+  li { margin-bottom: 6px; }
+
+  .step {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    margin: 14px 0;
+    padding: 14px 16px;
+    background: var(--primary-softer);
+    border-left: 4px solid var(--accent);
+    border-radius: 6px;
+  }
+  .step-num {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--primary), var(--accent));
+    color: white;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-family: "Hiragino Mincho ProN", serif;
+  }
+  .step-body { flex: 1; }
+  .step-body strong { color: var(--primary); }
+
+  .tab-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin: 12px 0;
+    background: linear-gradient(to right, var(--primary-softer), white 60%);
+  }
+  .tab-card h3 {
+    margin-top: 0;
+    color: var(--primary);
+    border-bottom: 1px dashed var(--accent-light);
+    padding-bottom: 6px;
+  }
+
+  .note {
+    background: var(--diff);
+    border-left: 4px solid var(--diff-fg);
+    padding: 12px 16px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 13.5px;
+    color: var(--diff-fg);
+  }
+  .note strong { color: var(--diff-fg); }
+
+  .ok {
+    background: var(--match);
+    border-left: 4px solid var(--match-fg);
+    padding: 12px 16px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 13.5px;
+    color: var(--match-fg);
+  }
+
+  .danger {
+    background: var(--miss);
+    border-left: 4px solid var(--miss-fg);
+    padding: 12px 16px;
+    border-radius: 4px;
+    margin: 12px 0;
+    font-size: 13.5px;
+    color: var(--miss-fg);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 13.5px;
+  }
+  th, td {
+    padding: 9px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  th {
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  code {
+    background: var(--primary-softer);
+    color: var(--primary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: ui-monospace, "Consolas", monospace;
+    font-size: 12.5px;
+  }
+  kbd {
+    background: white;
+    border: 1px solid var(--border);
+    border-bottom-width: 2px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+  }
+
+  .status-flow {
+    display: flex;
+    gap: 4px;
+    margin: 14px 0;
+    flex-wrap: wrap;
+  }
+  .status-pill {
+    padding: 6px 12px;
+    border-radius: 16px;
+    background: white;
+    border: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .status-pill.s1 { color: #6b7fb5; border-color: #c1ccdf; background: #eef2f8; }
+  .status-pill.s2 { color: var(--primary); border-color: var(--accent-light); background: var(--primary-soft); }
+  .status-pill.s3 { color: var(--diff-fg); border-color: #f8d99b; background: var(--diff); }
+  .status-pill.s4 { color: var(--match-fg); border-color: #a7e3c8; background: var(--match); }
+  .status-arrow { padding: 6px 4px; color: var(--muted); }
+
+  .chip-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    margin: 0 4px;
+  }
+  .chip-legend.match { background: var(--match); color: var(--match-fg); border: 1px solid #a7e3c8; }
+  .chip-legend.diff  { background: var(--diff);  color: var(--diff-fg);  border: 1px solid #f8d99b; }
+  .chip-legend.miss  { background: var(--miss);  color: var(--miss-fg);  border: 1px solid #fecaca; }
+
+  .nav-tabs {
+    display: flex;
+    gap: 8px;
+    margin: 10px 0 4px;
+    flex-wrap: wrap;
+  }
+  .nav-tab {
+    padding: 8px 14px;
+    background: white;
+    border: 1px solid var(--accent-light);
+    border-radius: 6px;
+    color: var(--primary);
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 30px;
+    padding: 20px;
+  }
+
+  hr {
+    border: none;
+    border-top: 1px dashed var(--border);
+    margin: 18px 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>カタログ照合アプリ 使い方ガイド</h1>
+  <p>カタログのOCR抽出 → 商品マスタ照合 → 出力までの基本フロー</p>
+</header>
+
+<main>
+
+  <!-- ============== Overview ============== -->
+  <section>
+    <h2>📖 このアプリでできること</h2>
+    <ul>
+      <li>Driveに置いたカタログPDF/画像をワンクリックでOCR解析（Gemini API使用）</li>
+      <li>抽出した商品情報を商品マスタと自動照合（完全一致＋曖昧マッチ）</li>
+      <li>差分があった項目はマスタ値を表示、ボタン1つでマスタ値に上書き</li>
+      <li>カタログ毎にステータス管理（解析済み → 解析編集済み → 照合済み → 最終編集済み）</li>
+      <li>処理済みカタログは自動で別フォルダへ移動（任意設定）</li>
+    </ul>
+  </section>
+
+  <!-- ============== Quick Start ============== -->
+  <section>
+    <h2>🚀 基本フロー（5ステップ）</h2>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div class="step-body">
+        <strong>カタログを「処理前フォルダ」にアップロード</strong><br>
+        Googleドライブの <code>処理前フォルダ</code>（管理者から共有されている）にPDFまたは画像ファイルを置く。
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div class="step-body">
+        <strong>「📂 カタログ解析」タブで「🔍 OCR解析実行」</strong><br>
+        フォルダ内の未処理ファイルを一括でOCRする。処理が終わると下にサマリ（新規処理 / スキップ / 移動済 / エラー）が表示され、抽出された商品リストも表で見れる。
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div class="step-body">
+        <strong>「🔗 照合・編集」タブで内容を確認・編集</strong><br>
+        左の案件リストから案件をクリック → 抽出された商品カードが並ぶ。値が違うところは編集できる。<br>
+        <strong>「🔗 マスタと照合」</strong> ボタンを押すと商品マスタと突き合わせ、各フィールドが色分け表示される。
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div class="step-body">
+        <strong>差分セルの「↓適用」ボタンでマスタ値に上書き</strong><br>
+        マスタ側の値が黄色いバッジで表示されている → 妥当ならボタン1つでその値に置き換え。<br>
+        必要に応じて手動で値を編集することも可能。
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">5</div>
+      <div class="step-body">
+        <strong>「💾 保存」 → ステータスを進める</strong><br>
+        画面右上のステータスドロップダウンを「照合済み」「最終編集済み」へ進めて完了。<br>
+        ステータスは <em>自動で変わることはなく</em>、ドロップダウンで明示的に変更したときのみ更新される。
+      </div>
+    </div>
+  </section>
+
+  <!-- ============== Tabs ============== -->
+  <section>
+    <h2>🗂 4つのタブ</h2>
+
+    <div class="nav-tabs">
+      <div class="nav-tab">📊 全体一覧</div>
+      <div class="nav-tab">📂 カタログ解析</div>
+      <div class="nav-tab">🔗 照合・編集</div>
+      <div class="nav-tab">📚 商品マスタ</div>
+    </div>
+
+    <div class="tab-card">
+      <h3>📊 全体一覧（ダッシュボード）</h3>
+      <ul>
+        <li>ステータス別に4列カンバンビューで案件を一覧表示</li>
+        <li>案件カードをクリックすると「🔗 照合・編集」タブに遷移して該当案件を開く</li>
+        <li>進捗の把握に使う</li>
+      </ul>
+    </div>
+
+    <div class="tab-card">
+      <h3>📂 カタログ解析</h3>
+      <ul>
+        <li><strong>🔍 OCR解析実行</strong> ボタンで処理前フォルダ内の新ファイルを一括OCR</li>
+        <li>処理完了後の解析結果サマリ（処理前/処理後フォルダ名、処理件数、移動件数、エラー件数）</li>
+        <li>抽出された商品の<strong>読み取り専用テーブル</strong>で内容を確認</li>
+        <li>右ペインに原本カタログのプレビューを表示</li>
+      </ul>
+    </div>
+
+    <div class="tab-card">
+      <h3>🔗 照合・編集</h3>
+      <ul>
+        <li>左の案件リスト → 開きたい案件をクリック</li>
+        <li><strong>🔗 マスタと照合</strong> ボタンで商品マスタを読み込んで差分検知</li>
+        <li>商品カード単位で編集可能。フィールドは色分け：
+          <span class="chip-legend match">一致</span>
+          <span class="chip-legend diff">差分</span>
+          <span class="chip-legend miss">未登録</span>
+        </li>
+        <li>差分セルの下に <strong>マスタ：◯◯◯</strong> のバッジが出る → 「↓適用」で抽出値を上書き</li>
+        <li>JAN・品番がヒットしない場合は商品名＋シリーズで類似マッチ（「🔍 類似マッチ 75%」のように信頼度表示）</li>
+        <li><strong>＋ 商品追加</strong> で空の商品行を追加、<strong>💾 保存</strong> で確定</li>
+      </ul>
+    </div>
+
+    <div class="tab-card">
+      <h3>📚 商品マスタ</h3>
+      <ul>
+        <li>商品マスタ（別Spreadsheet）の全件をインライン編集</li>
+        <li>検索ボックスで品番/JAN/商品名の部分一致絞り込み</li>
+        <li><strong>📥 CSV/Excel取込</strong>（全件上書きor追記の切替）</li>
+        <li><strong>＋ 行追加</strong> / 行ごとの🗑削除</li>
+        <li><strong>💾 保存</strong> でマスタSpreadsheetへ反映</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ============== Status ============== -->
+  <section>
+    <h2>🏷 ステータスの意味と遷移</h2>
+
+    <div class="status-flow">
+      <span class="status-pill s1">📥 解析済み</span>
+      <span class="status-arrow">→</span>
+      <span class="status-pill s2">✏️ 解析編集済み</span>
+      <span class="status-arrow">→</span>
+      <span class="status-pill s3">🔍 照合済み</span>
+      <span class="status-arrow">→</span>
+      <span class="status-pill s4">✓ 最終編集済み</span>
+    </div>
+
+    <table>
+      <thead>
+        <tr><th>ステータス</th><th>意味</th><th>切替契機</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>📥 解析済み</td><td>OCR完了直後の初期状態</td><td>OCR成功時に自動付与</td></tr>
+        <tr><td>✏️ 解析編集済み</td><td>抽出結果の手動チェック・編集が済んだ</td><td>ドロップダウン手動</td></tr>
+        <tr><td>🔍 照合済み</td><td>マスタとの照合が終わって差分の確認が済んだ</td><td>ドロップダウン手動</td></tr>
+        <tr><td>✓ 最終編集済み</td><td>最終チェックが完了、出力可能な状態</td><td>ドロップダウン手動</td></tr>
+      </tbody>
+    </table>
+
+    <div class="note">
+      <strong>ご注意：</strong> ステータスは <em>勝手に変わりません</em>。タブを移動したり案件を開いただけでは変化せず、ドロップダウンを明示的に操作したときのみ更新されます。
+    </div>
+  </section>
+
+  <!-- ============== Master Match ============== -->
+  <section>
+    <h2>🔗 マスタ照合のロジック</h2>
+
+    <p>「🔗 マスタと照合」ボタンを押すと、各商品ごとに以下の順序でマスタ行を探します：</p>
+
+    <ol>
+      <li><strong>JANで完全一致</strong> — JAN列の値で索引引き</li>
+      <li>ヒットしなければ <strong>メーカー品番で完全一致</strong></li>
+      <li>それでもダメなら <strong>商品名＋シリーズで類似マッチ</strong>（バイグラム類似度60%以上）</li>
+      <li>全部miss → 「未登録」と表示</li>
+    </ol>
+
+    <h3>フィールドの色分け</h3>
+    <ul>
+      <li><span class="chip-legend match">一致</span> マスタ値と抽出値が一致</li>
+      <li><span class="chip-legend diff">差分</span> 値が違う。下に <strong>マスタ：◯◯◯</strong> バッジ表示。「↓適用」で上書き可</li>
+      <li><span class="chip-legend miss">未登録</span> マスタ自体にヒットしなかった</li>
+    </ul>
+
+    <div class="ok">
+      <strong>類似マッチが出たら：</strong> JANや品番が無い、または微妙にズレているカタログでも、商品名とシリーズで「これっぽい」マスタ行を引いてきます。
+      ヘッダーに「🔍 類似マッチ 75%」のような信頼度パーセントが出るので、その数字を見て採用するか判断してください。
+    </div>
+  </section>
+
+  <!-- ============== OCR Items ============== -->
+  <section>
+    <h2>📋 OCRで抽出される項目</h2>
+
+    <h3>ページ単位</h3>
+    <table>
+      <thead><tr><th>項目</th><th>場所</th></tr></thead>
+      <tbody>
+        <tr><td>入荷予定日</td><td>右上</td></tr>
+        <tr><td>メーカー締切</td><td>右上</td></tr>
+      </tbody>
+    </table>
+
+    <h3>商品単位（横向き見開きでは左右ページごとに認識）</h3>
+    <table>
+      <thead><tr><th>項目</th><th>備考</th></tr></thead>
+      <tbody>
+        <tr><td>発注先コード</td><td>右下「15/701」「13/T03-T01」等のコード。見開き時は左/右ページそれぞれで認識</td></tr>
+        <tr><td>シリーズ／キャラクター</td><td>メーカー品番の上の表記</td></tr>
+        <tr><td>商品名</td><td></td></tr>
+        <tr><td>入数</td><td></td></tr>
+        <tr><td>サイズ</td><td></td></tr>
+        <tr><td>パッケージサイズ</td><td>「パッケージサイズ」「パッケージ」等の表記揺れも全て拾う</td></tr>
+        <tr><td>容量</td><td>記載がある場合のみ（例「500ml」）</td></tr>
+        <tr><td>BOX構成</td><td>記載がある場合のみ（例「1box15個入り 15種×各1こ」）</td></tr>
+        <tr><td>重さ／材質／原産国／上代</td><td></td></tr>
+        <tr><td>メーカー品番</td><td>バーコードの下の13桁数字</td></tr>
+        <tr><td>JANコード</td><td>バーコード上の英数字（例「RK-5545507RK」）</td></tr>
+      </tbody>
+    </table>
+
+    <h3>商品の並び順</h3>
+    <p>紙面の <strong>① 左上 → ② 左下 → ③ 右上 → ④ 右下</strong> の縦列読み順で配列に格納されます。</p>
+  </section>
+
+  <!-- ============== Troubleshooting ============== -->
+  <section>
+    <h2>🛠 困ったとき</h2>
+
+    <h3>OCRしたのに案件が増えない</h3>
+    <ul>
+      <li>処理前フォルダにファイルが入っているか確認</li>
+      <li>過去に処理済みのファイル（同じFileID）は <strong>スキップ</strong> される</li>
+      <li>処理後フォルダ機能が有効なら、過去のファイルは既に移動済みのはず</li>
+    </ul>
+
+    <h3>解析失敗 / unknown error</h3>
+    <ul>
+      <li>スクリプトプロパティのフォルダIDが正しいか（URLの末尾までコピーされているか、特に末尾の <code>_</code> など）</li>
+      <li>デプロイ者アカウントにフォルダのアクセス権があるか</li>
+      <li>新しいコードに更新したら必ず「デプロイ → 新バージョン」を実行</li>
+    </ul>
+
+    <h3>抽出データシートに行が見当たらない</h3>
+    <ul>
+      <li>Spreadsheet下部の「抽出データ」タブを開いて <kbd>Ctrl</kbd>+<kbd>End</kbd> で最終データ位置にジャンプ</li>
+      <li>過去のチェックボックスゴーストが残っている場合：メニュー「<strong>カタログ照合アプリ → 抽出データのゴースト行を掃除</strong>」を実行</li>
+    </ul>
+
+    <h3>マスタ照合のヒット率が悪い</h3>
+    <ul>
+      <li>マスタSpreadsheetの列名に「JAN」「品番」「商品名」「シリーズ」が含まれているか確認</li>
+      <li>類似マッチ閾値はデフォルト60%。緩めたい場合は管理者に依頼（`FUZZY_THRESHOLD`変数）</li>
+    </ul>
+
+    <h3>プロンプトを微調整したい</h3>
+    <ul>
+      <li>バインド先Spreadsheetの <strong>「プロンプトシート」A1セル</strong> を編集</li>
+      <li>次回OCR実行から即反映。再デプロイ不要</li>
+      <li>JSONスキーマ部分は崩さないこと</li>
+      <li>元に戻したいときはA1を空にすればコード内デフォルトに戻る</li>
+    </ul>
+  </section>
+
+  <!-- ============== Admin Menu ============== -->
+  <section>
+    <h2>⚙️ 管理者メニュー（バインド先Spreadsheet）</h2>
+
+    <table>
+      <thead><tr><th>メニュー項目</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>シート初期化（ヘッダー作成）</td>
+          <td>「案件管理」「抽出データ」「プロンプトシート」を整える。スキーマ変更時に再実行</td>
+        </tr>
+        <tr>
+          <td>抽出データのゴースト行を掃除</td>
+          <td>案件IDが空の不要な行を一括削除（過去のチェックボックス残骸対策）</td>
+        </tr>
+        <tr>
+          <td>スクリプトプロパティ確認</td>
+          <td>GEMINI_API_KEY / フォルダID等の設定状況を確認</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+</main>
+
+<footer>
+  カタログ照合アプリ 使い方ガイド &nbsp;·&nbsp; ts-fa.jp
+</footer>
+
+</body>
+</html>

@@ -60,6 +60,18 @@ const SheetService = (function () {
     }
   }
 
+  // 案件ID列に実際の値がある最後の行 + 1 を返す（getLastRow はチェックボックス等の
+  // ゴーストデータで膨らむことがあるため、列1の実データだけを基準にする）
+  function findExtractAppendRow_(extractSheet) {
+    const lastRow = extractSheet.getLastRow();
+    if (lastRow < 2) return 2;
+    const ids = extractSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i][0] || "").trim()) return i + 3;
+    }
+    return 2;
+  }
+
   /**
    * project: { caseId?, catalogFileName, catalogFileId, status, owner,
    *            shipping_date, deadline, supplier_code, customers, memo }
@@ -119,8 +131,8 @@ const SheetService = (function () {
           p.match_status || "",
           p.completed === true
         ]);
-        const startRow = extractSheet.getLastRow() + 1;
-        Logger.log("saveProject: writing " + rows.length + " rows at row " + startRow + ", cols=" + rows[0].length + ", extractSheet.maxCols=" + extractSheet.getMaxColumns());
+        const startRow = findExtractAppendRow_(extractSheet);
+        Logger.log("saveProject: writing " + rows.length + " rows at row " + startRow + " (案件ID基準), cols=" + rows[0].length + ", extractSheet.getLastRow=" + extractSheet.getLastRow());
         extractSheet.getRange(startRow, 1, rows.length, rows[0].length).setValues(rows);
         Logger.log("saveProject: extract write OK");
       }

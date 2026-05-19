@@ -38,6 +38,41 @@ function rpcAnalyzeCatalogFolder() {
   }
 }
 
+/** 診断用：現在スクリプトがバインドされているSpreadsheetの情報を出力 */
+function debugActiveSpreadsheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) {
+    Logger.log("ERROR: バインドされたSpreadsheetがありません（スタンドアロンスクリプト）");
+    return;
+  }
+  Logger.log("=== 現在のActiveSpreadsheet ===");
+  Logger.log("名前: " + ss.getName());
+  Logger.log("ID:   " + ss.getId());
+  Logger.log("URL:  " + ss.getUrl());
+  Logger.log("");
+  Logger.log("=== シート一覧 ===");
+  ss.getSheets().forEach((sh) => {
+    const lastRow = sh.getLastRow();
+    const lastCol = sh.getLastColumn();
+    const hidden = sh.isSheetHidden() ? " [非表示]" : "";
+    Logger.log("'" + sh.getName() + "' rows=" + lastRow + " cols=" + lastCol + hidden);
+  });
+  Logger.log("");
+  Logger.log("=== 抽出データ シート先頭5行 ===");
+  const ex = ss.getSheetByName("抽出データ");
+  if (!ex) {
+    Logger.log("ERROR: 抽出データ シートが見つかりません");
+    return;
+  }
+  const lastRow = ex.getLastRow();
+  const lastCol = ex.getLastColumn();
+  Logger.log("lastRow=" + lastRow + " lastCol=" + lastCol);
+  if (lastRow >= 1) {
+    const data = ex.getRange(1, 1, Math.min(lastRow, 5), lastCol).getValues();
+    data.forEach((row, i) => Logger.log("row[" + (i + 1) + "]: " + JSON.stringify(row)));
+  }
+}
+
 /** 商品マスタ全件をフロントへ返す（照合表示・差分計算は当面フロント側でも見せたいため） */
 function rpcLoadMaster() {
   try {

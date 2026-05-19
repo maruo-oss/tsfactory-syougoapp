@@ -239,6 +239,7 @@ GASエディタの「プロジェクト設定 → スクリプトプロパティ
 gas/
 ├── appsscript.json             # GASマニフェスト（OAuthスコープ等）
 ├── Code.gs                     # Webアプリエントリ・RPC関数群（診断ログ付き）
+│                                 - debugActiveSpreadsheet() でシート状況を確認可能
 ├── OcrService.gs               # Gemini Vision API 呼び出し
 │                                 - DEFAULT_OCR_PROMPT（フォールバック用）
 │                                 - getPrompt_()：プロンプトシートA1から読込
@@ -248,9 +249,12 @@ gas/
 ├── MasterService.gs            # 商品マスタ読込（loadAll）
 ├── MasterEditService.gs        # 商品マスタ編集（保存/CSV取込/追記）
 ├── SheetService.gs             # 案件管理＋抽出データ CRUD・ステータス更新
+│                                 - findExtractAppendRow_()：案件ID基準で追記行を決定
 │                                 - saveProject に書込み診断ログあり
 ├── Setup.gs                    # シート初期化メニュー
 │                                 - プロンプトシート自動作成
+│                                 - 補完済列は requireCheckbox 検証（値書込みなし）
+│                                 - cleanExtractGhostRows() メニュー
 ├── index.html                  # UI 構造（4タブ + 3カラム）
 │                                 - カタログ解析タブに読み取り専用商品テーブル
 ├── ui_css.html                 # スタイル（ピンク系シック）
@@ -337,6 +341,14 @@ Gemini API は複数ページPDFをそのまま処理可能。1案件＝1ファ�
 - `CATALOG_PROCESSED_FOLDER_ID` 未設定 → ファイル移動なし（従来通り）
 - 設定済み → OCR + シート保存に **成功したファイルのみ** 移動
 - 移動失敗時はエラーリストに記録、案件は保存される（次回再実行時は既処理IDで自動スキップ）
+
+### 11. 抽出データシートのゴースト行問題
+- 過去の `insertCheckboxes()` 利用時、補完済列の全行に `false` が書き込まれ、`getLastRow()` が膨らんでいた
+- これにより `saveProject` の追記位置が下にズレ、シート上部に空行が大量に残る不具合があった
+- 修正済み：
+  - 補完済列は `requireCheckbox()` のデータ検証のみ（書式のみ、値は書き込まない）
+  - `saveProject` は **案件ID列の実データ最終行** を基準に追記位置を決定（`findExtractAppendRow_`）
+- 既存のゴースト行は **メニュー「カタログ照合アプリ → 抽出データのゴースト行を掃除」** で一括削除可能
 
 ---
 

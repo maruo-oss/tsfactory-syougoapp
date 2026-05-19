@@ -51,9 +51,61 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu("カタログ照合アプリ")
     .addItem("シート初期化（ヘッダー作成）", "initializeSheets")
+    .addItem("抽出データのゴースト行を掃除", "cleanExtractGhostRows")
     .addSeparator()
     .addItem("スクリプトプロパティ確認", "showScriptProperties")
     .addToUi();
+}
+
+// ---------- ゴースト行掃除 ----------
+// 抽出データ シートで案件ID列が空の行を全て削除する。
+// 過去の insertCheckboxes() で生まれた残骸（全列空 + 末尾に false が並ぶ行）を一掃する。
+function cleanExtractGhostRows() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ui = SpreadsheetApp.getUi();
+  const sheet = ss.getSheetByName(SHEET_EXTRACT);
+  if (!sheet) {
+    ui.alert("「抽出データ」シートが見つかりません。シート初期化を先に実行してください。");
+    return;
+  }
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    ui.alert("掃除対象なし", "「抽出データ」にはまだデータがありません。", ui.ButtonSet.OK);
+    return;
+  }
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+
+  // 案件ID が空の連続行範囲を収集
+  const ranges = [];
+  let start = -1;
+  for (let i = 0; i <= ids.length; i++) {
+    const isEmpty = (i < ids.length) && !String(ids[i][0] || "").trim();
+    if (isEmpty && start < 0) start = i;
+    else if (!isEmpty && start >= 0) {
+      ranges.push({ start: start + 2, count: i - start });
+      start = -1;
+    }
+  }
+
+  if (!ranges.length) {
+    ui.alert("掃除対象なし", "案件IDが空の行はありませんでした。", ui.ButtonSet.OK);
+    return;
+  }
+
+  const totalDelete = ranges.reduce((s, r) => s + r.count, 0);
+  const ok = ui.alert(
+    "ゴースト行を削除しますか？",
+    "案件IDが空の行を " + totalDelete + " 行削除します。\n（チェックボックスの残骸など、案件と紐付かないデータ）",
+    ui.ButtonSet.YES_NO
+  );
+  if (ok !== ui.Button.YES) return;
+
+  // 下から削除（インデックスのずれ回避）
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    sheet.deleteRows(ranges[i].start, ranges[i].count);
+  }
+
+  ui.alert("完了", totalDelete + " 行を削除しました。", ui.ButtonSet.OK);
 }
 
 // ---------- 初期化メイン ----------
@@ -80,9 +132,15 @@ function initializeSheets() {
         .setAllowInvalid(true)
         .build()
     );
+    // 補完済列はチェックボックスの「データ検証」のみ適用（セルには値を書き込まない）。
+    // insertCheckboxes() を使うと全行に false が書き込まれ getLastRow が膨らむため避ける。
     const doneCol = HEADERS_EXTRACT.indexOf("補完済") + 1;
     const doneRange = sheet.getRange(2, doneCol, sheet.getMaxRows() - 1, 1);
-    doneRange.insertCheckboxes();
+    doneRange.setDataValidation(
+      SpreadsheetApp.newDataValidation()
+        .requireCheckbox()
+        .build()
+    );
   });
 
   setupPromptSheet_(ss);
