@@ -131,6 +131,17 @@ function rpcImportMasterCsv(csvText, mode) {
   }
 }
 
+/** 商品マスタのスプレッドシートURLを返す */
+function rpcGetMasterSheetUrl() {
+  try {
+    const ssId = getProp_("MASTER_SHEET_ID", true);
+    const ss = SpreadsheetApp.openById(ssId);
+    return { ok: true, data: { url: ss.getUrl() } };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
 /** 案件のステータスを更新 */
 function rpcUpdateStatus(caseId, status) {
   try {

@@ -239,17 +239,10 @@
 
       <section class="panel toolbar-panel master-toolbar">
         <input type="search" id="masterSearch" class="search-input" placeholder="🔍 品番・JAN・商品名で検索…">
-        <label for="masterCsvFile" class="upload-label-sm">
-          <span>📥</span><span>CSV/Excel取込</span>
-          <input type="file" id="masterCsvFile" accept=".csv,.tsv,text/csv" hidden>
-        </label>
-        <select id="importMode">
-          <option value="overwrite">全件上書き</option>
-          <option value="append">追記</option>
-        </select>
         <button id="addMasterRowBtn">＋ 行追加</button>
         <button id="saveMasterBtn" class="primary">💾 保存</button>
         <button id="reloadMasterBtn">🔄 再読込</button>
+        <button id="openMasterSheetBtn">📊 スプレッドシートを開く</button>
       </section>
 
       <section class="panel" id="masterStatusPanel">
@@ -260,7 +253,7 @@
         <div class="table-wrap" id="masterTableWrap">
           <div class="empty-state">
             <div class="empty-icon">📚</div>
-            <p>「再読込」を押すか、CSV取込で<br>マスタを読み込んでください</p>
+            <p>「再読込」を押して<br>マスタを読み込んでください</p>
           </div>
         </div>
       </section>

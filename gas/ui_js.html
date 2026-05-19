@@ -123,10 +123,10 @@ window.addEventListener("DOMContentLoaded", () => {
     masterFilterText = e.target.value.trim();
     renderMasterTable();
   });
-  document.getElementById("masterCsvFile").addEventListener("change", onMasterCsvSelected);
   document.getElementById("addMasterRowBtn").addEventListener("click", addMasterRow);
   document.getElementById("saveMasterBtn").addEventListener("click", saveMaster);
   document.getElementById("reloadMasterBtn").addEventListener("click", reloadMaster);
+  document.getElementById("openMasterSheetBtn").addEventListener("click", openMasterSheet);
 
   loadCaseList();
   renderDashboard();
@@ -872,7 +872,7 @@ function renderMasterTable() {
     icon.className = "empty-icon";
     icon.textContent = "📚";
     const p = document.createElement("p");
-    multiLine(p, ["「再読込」を押すか、CSV取込で", "マスタを読み込んでください"]);
+    multiLine(p, ["「再読込」を押して", "マスタを読み込んでください"]);
     empty.appendChild(icon);
     empty.appendChild(p);
     wrap.appendChild(empty);
@@ -957,7 +957,7 @@ function renderMasterTable() {
 
 function addMasterRow() {
   if (!masterHeaders.length) {
-    alert("先にマスタを読み込むか、CSVを取り込んでください");
+    alert("先にマスタを読み込んでください");
     return;
   }
   const empty = {};
@@ -991,32 +991,19 @@ async function saveMaster() {
   }
 }
 
-function onMasterCsvSelected(e) {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const mode = document.getElementById("importMode").value;
-  const modeLabel = mode === "overwrite" ? "全件上書き" : "追記";
-  if (!confirm(`「${file.name}」を【${modeLabel}】モードでマスタに取込みます。よろしいですか？`)) {
-    e.target.value = "";
-    return;
+async function openMasterSheet() {
+  const btn = document.getElementById("openMasterSheetBtn");
+  const win = window.open("about:blank", "_blank");
+  btn.disabled = true;
+  try {
+    const data = await rpc("rpcGetMasterSheetUrl");
+    if (win) win.location = data.url;
+    else window.open(data.url, "_blank");
+  } catch (e) {
+    if (win) win.close();
+    alert("シートURLの取得に失敗: " + e.message);
+  } finally {
+    btn.disabled = false;
   }
-  const reader = new FileReader();
-  reader.onload = async (ev) => {
-    const csvText = ev.target.result;
-    setMasterStatus("CSV取込中…（" + (csvText.length / 1024).toFixed(1) + " KB）");
-    try {
-      const result = await rpc("rpcImportMasterCsv", csvText, mode);
-      const cnt = result.saved != null ? result.saved : (result.appended || 0);
-      setMasterStatus("✓ CSV取込完了 · " + cnt + " 行 (" + modeLabel + ")");
-      alert("✓ 取込みました（" + cnt + " 行）");
-      reloadMaster();
-    } catch (err) {
-      setMasterStatus("✗ 取込失敗: " + err.message);
-      alert("取込失敗: " + err.message);
-    } finally {
-      e.target.value = "";
-    }
-  };
-  reader.readAsText(file, "UTF-8");
 }
 </script>
